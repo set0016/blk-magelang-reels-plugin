@@ -1,0 +1,33 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "blk-magelang-reels",
+  "displayName": "BLK Kabupaten Magelang Reels Producer",
+  "version": "1.0.0",
+  "description": "Plugin Antigravity untuk memproduksi video Instagram Reels & TikTok BLK Kabupaten Magelang (@blkmagelang) bergaya Humas Pemda DIY (hijau-putih, sapaan Sobat Kompeten), lengkap dengan audio YouTube via yt-dlp, variasi transisi CapCut (FFmpeg xfade), dan voiceover host perempuan Indonesia berjeda musik.",
+  "suggestedPrompts": [
+    "Buatkan Reels dokumentasi pelatihan las BLK Kabupaten Magelang dari folder Drive Las/ pakai lagu YouTube ini",
+    "Buat video Reels 1 menit gaya Humas DIY untuk pelatihan otomotif BLK Magelang dengan jeda musik dan transisi CapCut",
+    "Susun 5 ide naskah Reels & TikTok @blkmagelang bergaya Humas Pemda DIY untuk pendaftaran gelombang baru"
+  ],
+  "category": [
+    "Content Creation",
+    "Media & Video"
+  ],
+  "author": {
+    "name": "BLK Kabupaten Magelang",
+    "url": "https://github.com/set0016"
+  },
+  "repository": "https://github.com/set0016/blk-magelang-reels-plugin",
+  "license": "MIT",
+  "keywords": [
+    "blk-magelang",
+    "reels",
+    "tiktok",
+    "humas-diy",
+    "yt-dlp",
+    "ffmpeg",
+    "xfade",
+    "gemini-tts",
+    "sobat-kompeten"
+  ]
+}

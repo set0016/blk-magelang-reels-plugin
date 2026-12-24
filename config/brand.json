@@ -1,0 +1,51 @@
+{
+  "institution": "BLK Kabupaten Magelang",
+  "institution_short": "BLK Kab. Magelang",
+  "greeting": "Sobat Kompeten",
+  "social": {
+    "instagram": "@blkmagelang",
+    "tiktok": "@blkmagelang"
+  },
+  "palette": {
+    "green_main": [22, 163, 74, 255],
+    "green_deep": [13, 92, 46, 238],
+    "green_pill": [21, 128, 61, 250],
+    "green_bright": [34, 197, 94, 255],
+    "white": [255, 255, 255, 255],
+    "white_box": [255, 255, 255, 246],
+    "charcoal": [17, 24, 39, 255],
+    "soft_mint": [220, 252, 231, 255]
+  },
+  "video": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "color_standard": "bt709",
+    "safe_zone": {
+      "x_min": 56,
+      "x_max": 930,
+      "y_header": 215,
+      "y_subtitle_center": 1365
+    }
+  },
+  "voiceover": {
+    "model": "gemini-3.8-flash-tts",
+    "transcribe_model": "gemini-transcribe-1",
+    "voice": "Aoede",
+    "style": "Professional, charismatic young Indonesian female TV and Reels presenter (like an engaging public-service host from Yogyakarta/Central Java). Clear natural Bahasa Indonesia, lively broadcast host intonation, warm friendly smile, crisp articulation, energetic emphasis on dates and action highlights."
+  },
+  "audio_mix": {
+    "target_lufs": -14,
+    "true_peak_db": -1.0,
+    "bgm_duck_db": -16.5,
+    "bgm_swell_db": -1.5,
+    "ramp_down_sec": 0.30,
+    "ramp_up_sec": 0.40
+  },
+  "fonts": {
+    "black": "/usr/share/fonts/truetype/montserrat/Montserrat-Black.ttf",
+    "extrabold": "/usr/share/fonts/truetype/montserrat/Montserrat-ExtraBold.ttf",
+    "bold": "/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf",
+    "semibold": "/usr/share/fonts/truetype/montserrat/Montserrat-SemiBold.ttf"
+  }
+}

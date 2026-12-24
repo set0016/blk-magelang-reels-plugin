@@ -1,0 +1,163 @@
+{
+  "title": "Dokumentasi Pelatihan Las BLK Kabupaten Magelang",
+  "lead_in_sec": 0.25,
+  "custom_vocabulary": [
+    "Sobat Kompeten", "BLK", "Kabupaten Magelang", "blkmagelang",
+    "APD", "plat baja", "fabrikasi", "menggerinda", "bersertifikasi"
+  ],
+  "blocks": [
+    {
+      "id": "hook",
+      "type": "vo",
+      "tts_text": "Halo Sobat Kompeten! Siapa bilang pelatihan las itu cuma pegang mesin lalu selesai?",
+      "post_pause_sec": 0.15
+    },
+    {
+      "id": "brk_intro",
+      "type": "music_break",
+      "dur": 3.5,
+      "label": "BLK KAB. MAGELANG  •  @blkmagelang"
+    },
+    {
+      "id": "info_disiplin",
+      "type": "vo",
+      "tts_text": "Selama satu bulan penuh, dari enam belas November sampai tujuh belas Desember dua ribu dua puluh enam, para peserta di BLK Kabupaten Magelang ditempa langsung dari nol! Mulai pembiasaan disiplin pagi, wajib pasang APD lengkap, sampai mengukur plat baja dengan presisi.",
+      "post_pause_sec": 0.15
+    },
+    {
+      "id": "brk_fabrikasi",
+      "type": "music_break",
+      "dur": 5.2,
+      "label": "TAHAP FABRIKASI  •  POTONG, GERINDA & TORCH"
+    },
+    {
+      "id": "climax_intro",
+      "type": "vo",
+      "tts_text": "Dan ini momen paling ditunggu! Helm las diturunkan, percikan api menyala, semua fokus berlatih teknik pengelasan langsung bersama instruktur berpengalaman!",
+      "post_pause_sec": 0.10
+    },
+    {
+      "id": "brk_climax",
+      "type": "music_break",
+      "dur": 6.5,
+      "label": "AKSI PENGELASAN LANGSUNG  •  @blkmagelang"
+    },
+    {
+      "id": "eval",
+      "type": "vo",
+      "tts_text": "Bukan sekadar teori di atas kertas, tapi kolaborasi, ketelitian, dan evaluasi nyata agar lulusannya benar-benar kompeten dan siap bersaing di dunia kerja!",
+      "post_pause_sec": 0.20
+    },
+    {
+      "id": "cta",
+      "type": "vo",
+      "tts_text": "Keren banget kan, Sobat Kompeten? Yuk, share video ini, tag teman seperjuanganmu, dan follow akun resmi BLK Magelang!",
+      "post_pause_sec": 0.10
+    },
+    {
+      "id": "brk_outro",
+      "type": "music_break",
+      "dur": 2.4,
+      "label": "FOLLOW @blkmagelang"
+    }
+  ],
+  "headers": [
+    {
+      "start_block": "hook",
+      "end_block": "info_disiplin",
+      "line1": "Pelatihan Las BLK Kab. Magelang:",
+      "line2": "16 Nov – 17 Des 2026, Ditempa Siap Kerja!",
+      "pill": "DOKUMENTASI BLK KAB. MAGELANG"
+    },
+    {
+      "start_block": "climax_intro",
+      "end_block": "climax_intro",
+      "line1": "Momen Paling Ditunggu! Aksi Las",
+      "line2": "Langsung Bersama Instruktur BLK",
+      "pill": "TAHAP PRAKTIK  •  PENGELASAN"
+    },
+    {
+      "start_block": "eval",
+      "end_block": "eval",
+      "line1": "Bukan Sekadar Teori di Atas Kertas,",
+      "line2": "Tapi Kolaborasi & Evaluasi Nyata!",
+      "pill": "KOMPETEN & SIAP KERJA"
+    }
+  ],
+  "cta": {
+    "start_block": "cta",
+    "kicker": "DOKUMENTASI PELATIHAN VOKASI",
+    "title": "PELATIHAN LAS",
+    "period": "16 NOVEMBER – 17 DESEMBER 2026",
+    "button": "SHARE & TAG TEMAN SEPERJUANGANMU!"
+  },
+  "clip_groups": [
+    {
+      "block_id": "hook",
+      "clips": [
+        {"clip_id": "clip_19", "src_ss": 1.2, "weight": 1.0, "motion": "in", "transition": "fadewhite", "trans_dur": 0.24},
+        {"clip_id": "clip_02", "src_ss": 1.5, "weight": 1.0, "motion": "out", "transition": "zoomin", "trans_dur": 0.30}
+      ]
+    },
+    {
+      "block_id": "brk_intro",
+      "clips": [
+        {"clip_id": "clip_30", "src_ss": 3.0, "weight": 1.0, "motion": "break_in", "transition": "slideleft", "trans_dur": 0.28},
+        {"clip_id": "clip_09", "src_ss": 1.2, "weight": 1.0, "motion": "break_in", "transition": "smoothleft", "trans_dur": 0.32}
+      ]
+    },
+    {
+      "block_id": "info_disiplin",
+      "clips": [
+        {"clip_id": "clip_06", "src_ss": 2.5, "weight": 1.2, "motion": "in", "transition": "wipeleft", "trans_dur": 0.32},
+        {"clip_id": "clip_00", "src_ss": 1.0, "weight": 1.2, "motion": "out", "transition": "smoothright", "trans_dur": 0.32},
+        {"clip_id": "clip_16", "src_ss": 0.6, "weight": 1.0, "motion": "in", "transition": "slideup", "trans_dur": 0.30},
+        {"clip_id": "clip_33", "src_ss": 1.5, "weight": 1.1, "motion": "out", "transition": "fadewhite", "trans_dur": 0.24}
+      ]
+    },
+    {
+      "block_id": "brk_fabrikasi",
+      "clips": [
+        {"clip_id": "clip_24", "src_ss": 7.5, "weight": 1.1, "motion": "break_in", "transition": "hblur", "trans_dur": 0.25},
+        {"clip_id": "clip_17", "src_ss": 1.7, "weight": 0.9, "motion": "break_pulse", "transition": "wiperight", "trans_dur": 0.26},
+        {"clip_id": "clip_36", "src_ss": 1.0, "weight": 1.2, "motion": "break_in", "transition": "smoothleft", "trans_dur": 0.32}
+      ]
+    },
+    {
+      "block_id": "climax_intro",
+      "clips": [
+        {"clip_id": "clip_11", "src_ss": 1.0, "weight": 1.0, "motion": "in", "transition": "zoomin", "trans_dur": 0.28},
+        {"clip_id": "clip_20", "src_ss": 1.2, "weight": 1.3, "motion": "in", "transition": "fadewhite", "trans_dur": 0.22}
+      ]
+    },
+    {
+      "block_id": "brk_climax",
+      "clips": [
+        {"clip_id": "clip_10", "src_ss": 2.0, "weight": 1.0, "motion": "break_pulse", "transition": "slideright", "trans_dur": 0.26},
+        {"clip_id": "clip_12", "src_ss": 7.0, "weight": 1.0, "motion": "break_in", "transition": "hlwind", "trans_dur": 0.26},
+        {"clip_id": "clip_13", "src_ss": 2.0, "weight": 0.9, "motion": "break_pulse", "transition": "circleopen", "trans_dur": 0.30},
+        {"clip_id": "clip_03", "src_ss": 2.0, "weight": 0.9, "motion": "break_in", "transition": "dissolve", "trans_dur": 0.35}
+      ]
+    },
+    {
+      "block_id": "eval",
+      "clips": [
+        {"clip_id": "clip_14", "src_ss": 1.5, "weight": 1.1, "motion": "in", "transition": "smoothright", "trans_dur": 0.34},
+        {"clip_id": "clip_25", "src_ss": 4.5, "weight": 1.1, "motion": "out", "transition": "wipeleft", "trans_dur": 0.32},
+        {"clip_id": "clip_39", "src_ss": 1.2, "weight": 1.0, "motion": "in", "transition": "smoothup", "trans_dur": 0.34}
+      ]
+    },
+    {
+      "block_id": "cta",
+      "clips": [
+        {"clip_id": "clip_25", "src_ss": 13.5, "weight": 1.0, "motion": "out", "transition": "dissolve", "trans_dur": 0.36}
+      ]
+    },
+    {
+      "block_id": "brk_outro",
+      "clips": [
+        {"clip_id": "clip_26", "src_ss": 4.5, "weight": 1.0, "motion": "out", "transition": "fade", "trans_dur": 0.30}
+      ]
+    }
+  ]
+}
