@@ -12,14 +12,17 @@ Plugin resmi Antigravity untuk memproduksi video **Instagram Reels & TikTok (9:1
 
 ## Instalasi Plugin
 
-### Di Antigravity Desktop / CLI
+### Di Antigravity Desktop / CLI (PC Lokal)
+Karena repository ini bersifat **private**, clone terlebih dahulu lalu install dari direktori lokal:
 ```bash
-agy plugin install https://github.com/set0016/blk-magelang-reels-plugin
+git clone https://github.com/set0016/blk-magelang-reels-plugin.git
+agy plugin validate --strict ./blk-magelang-reels-plugin
+agy plugin install ./blk-magelang-reels-plugin
+agy plugin list
 ```
-Atau clone ke workspace project:
-```bash
-git clone https://github.com/set0016/blk-magelang-reels-plugin.git .agents/plugins/blk-magelang-reels
-```
+Atau pasang langsung ke direktori discovery Antigravity:
+- **Global (semua project):** `~/.gemini/config/plugins/blk-magelang-reels`
+- **Per-project:** `.agents/plugins/blk-magelang-reels`
 
 ### Prasyarat Lingkungan
 - `ffmpeg` & `ffprobe` (`sudo apt-get install -y ffmpeg fonts-montserrat`)
