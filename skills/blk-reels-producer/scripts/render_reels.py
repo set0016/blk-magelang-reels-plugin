@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.6.0.
+"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.7.0.
 
 Key upgrades:
-- 5-7x faster native YUV420P cinematic pipeline (lutyuv S-curve/WB/sat BEFORE fps=60,
-  vignette:eval=init, fast_bilinear zoom) + opt-in --rgb-grade for legacy RGB curves
-- Full GPU acceleration on Stage A, B, AND Stage C (NVENC -> QSV -> AMF -> libx264)
-  with h264_metadata bt709 bitstream filter for exact bt709/High 4.2 compliance (--cpu-final opt-out)
-- Clear diagnostic note if NVIDIA driver is too old for FFmpeg 9.1 NVENC (cuMemAllocAsync)
-- Native 2- or 3-photo/video full-screen landscape collage ("fit": "collage", "extra_clip_ids": [...])
-  so 16:9 photos fill 1080x1920 cleanly (3x 1080x633 or 2x 1080x955) with zero empty blur bars
-- PIL pre-composed "fit": "framed" with "frame_y", "trim_top_px", zero-drift tpad
+- Zero "blontang-blontang" multi-camera matching: range/matrix normalized to BT.709 TV range
+  BEFORE signalstats & lutyuv, 6-metric percentile+WB+sat convergence (YLOW/YAVG/YHIGH/UAVG/VAVG/SATAVG),
+  cohesive warm-editorial cinema tint, and per-panel NumPy normalization inside 2-3 photo collages
+- Head-safe upper-third cover crop (v_bias=0.30) instead of vertical center 0.50
+- Hardware CUDA decode (-hwaccel cuda) when supported + automatic per-clip CPU fallback
+- Full GPU encode Stage A/B/C (NVENC -> QSV -> AMF -> libx264) + parallel Stage B chunks (2 workers)
+- Native 2- or 3-photo/video full-screen landscape collage ("fit": "collage", "extra_clip_ids": [...]),
+  PIL pre-composed "fit": "framed" with "frame_y", "trim_top_px", zero-drift tpad
 """
 import argparse
 import concurrent.futures
 import json
+import math
 import os
 import re
 import statistics
 import subprocess
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -27,17 +29,23 @@ DEFAULT_CINEMATIC_GRADE = {
     "fast_yuv_grade": True,
     "auto_normalize_camera": True,
     "auto_normalize_saturation": True,
-    "target_luma": 120.0,
-    "max_brightness_shift": 0.10,
-    "max_gamma_shift": 0.16,
-    "wb_strength": 0.55,
-    "max_wb_shift": 0.08,
-    "target_sat": 22.0,
-    "max_sat_shift": 0.14,
+    "target_luma": 118.0,
+    "target_ylow": 34.0,
+    "target_yhigh": 208.0,
+    "exposure_strength": 0.78,
+    "max_brightness_shift": 0.16,
+    "max_gamma_shift": 0.28,
+    "wb_strength": 0.78,
+    "max_wb_yuv": 14.0,
+    "target_sat": 20.0,
+    "sat_strength": 0.65,
+    "max_sat_shift": 0.28,
+    "cinema_u_tint": -2.2,
+    "cinema_v_tint": 2.4,
     "curves": "m='0/0.025 0.25/0.22 0.5/0.51 0.75/0.78 1/0.97'",
     "colorbalance": "rs=-0.020:gs=0.000:bs=0.028:rm=0.016:gm=0.008:bm=-0.010:rh=0.024:gh=0.008:bh=-0.018",
-    "contrast": 1.06,
-    "saturation": 1.08,
+    "contrast": 1.07,
+    "saturation": 1.06,
     "unsharp": "3:3:0.32:3:3:0.0",
     "vignette": "PI/8.0",
 }
@@ -79,6 +87,20 @@ def probe_color_info(path: str) -> dict:
         return {"space": "", "transfer": "", "primaries": ""}
 
 
+def detect_hw_decoder(requested: str = "auto", sample_video: str = None) -> str:
+    """Probe CUDA hardware video decoding (works natively on NVIDIA driver >=581.x)."""
+    if requested == "cpu" or not sample_video or not os.path.isfile(sample_video):
+        return ""
+    r = subprocess.run([
+        "ffmpeg", "-v", "error", "-hwaccel", "cuda",
+        "-ss", "0", "-t", "0.2", "-i", sample_video,
+        "-frames:v", "1", "-f", "null", "-",
+    ], capture_output=True, text=True)
+    if r.returncode == 0:
+        return "cuda"
+    return ""
+
+
 def detect_h264_encoder(requested: str = "auto") -> str:
     if requested == "cpu":
         return "libx264"
@@ -98,11 +120,18 @@ def detect_h264_encoder(requested: str = "auto") -> str:
             "-pix_fmt", pix, "-c:v", enc, "-f", "null", "-",
         ], capture_output=True, text=True)
         if r.returncode == 0:
-            if enc != "h264_nvenc" and requested == "auto" and "cuMemAllocAsync" in nvenc_err:
-                print(
-                    f"[hwaccel] h264_nvenc unavailable (update NVIDIA driver >=551.x to unlock NVENC); using {enc}.",
-                    flush=True,
-                )
+            if enc != "h264_nvenc" and requested == "auto":
+                if "Required: 13.1" in nvenc_err or "nvenc API version" in nvenc_err:
+                    print(
+                        f"[hwaccel] h264_nvenc API mismatch (FFmpeg requires API 13.1 / driver >=610.00; "
+                        f"GTX 10-series maxes at 581.x / API 13.0 — use FFmpeg 7.1 to unlock NVENC); using {enc}.",
+                        flush=True,
+                    )
+                elif "cuMemAllocAsync" in nvenc_err:
+                    print(
+                        f"[hwaccel] h264_nvenc unavailable (update NVIDIA driver >=551.x to unlock NVENC); using {enc}.",
+                        flush=True,
+                    )
             return enc
         if enc == "h264_nvenc":
             nvenc_err = (r.stderr or "") + (r.stdout or "")
@@ -137,14 +166,100 @@ def bt709_args(enc: str) -> list:
     return args
 
 
-def cover_crop_pil(im: Image.Image, tw: int, th: int) -> Image.Image:
+def cover_crop_pil(im: Image.Image, tw: int, th: int, v_bias: float = 0.30) -> Image.Image:
+    """Head-safe cover crop (v_bias=0.30 favors upper-third faces over mid-chest)."""
     iw, ih = im.size
     scale = max(tw / iw, th / ih)
     nw, nh = int(round(iw * scale)), int(round(ih * scale))
     r = im.resize((nw, nh), Image.Resampling.LANCZOS)
     x0 = (nw - tw) // 2
-    y0 = (nh - th) // 2
+    y0 = max(0, min(nh - th, int(round((nh - th) * clamp(v_bias, 0.0, 1.0)))))
     return r.crop((x0, y0, x0 + tw, y0 + th))
+
+
+def compute_yuv_norm_params(st: dict, grade_cfg: dict) -> dict:
+    """Compute convergent affine+gamma luma, real chroma WB, and sat multiplier in BT.709 TV range."""
+    target_luma = float(grade_cfg.get("target_luma", 118.0))
+    target_ylow = float(grade_cfg.get("target_ylow", 34.0))
+    target_yhigh = float(grade_cfg.get("target_yhigh", 208.0))
+    exp_str = float(grade_cfg.get("exposure_strength", 0.78))
+    max_b = float(grade_cfg.get("max_brightness_shift", 0.16))
+    max_g = float(grade_cfg.get("max_gamma_shift", 0.28))
+    wb_str = float(grade_cfg.get("wb_strength", 0.78))
+    max_wb_yuv = float(grade_cfg.get("max_wb_yuv", 14.0))
+    t_sat = float(grade_cfg.get("target_sat", 20.0))
+    sat_str = float(grade_cfg.get("sat_strength", 0.65))
+    max_s = float(grade_cfg.get("max_sat_shift", 0.28))
+
+    src_lo = clamp(st.get("ylow", target_ylow), 16.0, 92.0)
+    src_hi = clamp(st.get("yhigh", target_yhigh), 156.0, 235.0)
+    yavg = clamp(st.get("yavg", target_luma), 24.0, 228.0)
+
+    p_str = exp_str * 0.80
+    dst_lo = src_lo + (target_ylow - src_lo) * p_str
+    dst_hi = src_hi + (target_yhigh - src_hi) * p_str
+    slope = clamp((dst_hi - dst_lo) / max(40.0, src_hi - src_lo), 0.72, 1.38)
+
+    # Predicted midtone after affine percentile alignment
+    y_mid_est = clamp((dst_lo + (yavg - src_lo) * slope - 16.0) / 219.0, 0.08, 0.92)
+    y_tgt_norm = clamp((target_luma - 16.0) / 219.0, 0.15, 0.85)
+    y_mid_tgt = clamp(y_mid_est + (y_tgt_norm - y_mid_est) * exp_str, 0.12, 0.88)
+
+    g_raw = math.log(y_mid_tgt) / math.log(y_mid_est) if abs(math.log(y_mid_est)) > 1e-4 else 1.0
+    g_exp = clamp(g_raw, 1.0 - max_g, 1.0 + max_g)
+    # Residual midtone shift if gamma hit clamp
+    y_after_g = 16.0 + 219.0 * (y_mid_est ** g_exp)
+    b_shift = clamp((target_luma - y_after_g) * 0.55, -max_b * 219.0, max_b * 219.0)
+
+    wb_u = clamp((128.0 - st.get("uavg", 128.0)) * wb_str, -max_wb_yuv, max_wb_yuv)
+    wb_v = clamp((128.0 - st.get("vavg", 128.0)) * wb_str, -max_wb_yuv, max_wb_yuv)
+
+    sat_mult = 1.0
+    if grade_cfg.get("auto_normalize_saturation", True):
+        sat_mult = clamp(1.0 + (t_sat - st.get("satavg", t_sat)) / 28.0 * sat_str, 1.0 - max_s, 1.0 + max_s)
+
+    return {
+        "src_lo": src_lo, "dst_lo": dst_lo, "slope": slope,
+        "g_exp": g_exp, "b_shift": b_shift,
+        "wb_u": wb_u, "wb_v": wb_v, "sat_mult": sat_mult,
+    }
+
+
+def normalize_pil_panel(im: Image.Image, grade_cfg: dict) -> tuple:
+    """Normalize an individual RGB PIL panel to target BT.709 TV-range YLOW/YAVG/YHIGH/U/V/SAT."""
+    arr = np.asarray(im, dtype=np.float32)
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    # BT.709 full RGB -> TV-range YUV (exact match to FFmpeg out_range=tv:out_color_matrix=bt709)
+    y = 16.0 + (219.0 / 255.0) * (0.2126 * r + 0.7152 * g + 0.0722 * b)
+    cb = 128.0 + (224.0 / 255.0) * (-0.1146 * r - 0.3854 * g + 0.5000 * b)
+    cr = 128.0 + (224.0 / 255.0) * (0.5000 * r - 0.4542 * g - 0.0458 * b)
+    sat = np.sqrt((cb - 128.0) ** 2 + (cr - 128.0) ** 2)
+
+    st = {
+        "ylow": float(np.percentile(y, 10)),
+        "yavg": float(np.mean(y)),
+        "yhigh": float(np.percentile(y, 90)),
+        "uavg": float(np.mean(cb)),
+        "vavg": float(np.mean(cr)),
+        "satavg": float(np.mean(sat)),
+    }
+    p = compute_yuv_norm_params(st, grade_cfg)
+
+    yn = np.clip((p["dst_lo"] + (y - p["src_lo"]) * p["slope"] - 16.0) / 219.0, 0.0, 1.0)
+    y2 = np.clip(16.0 + 219.0 * (yn ** p["g_exp"]) + p["b_shift"], 16.0, 235.0)
+    cb2 = np.clip(128.0 + (cb - 128.0) * p["sat_mult"] + p["wb_u"], 16.0, 240.0)
+    cr2 = np.clip(128.0 + (cr - 128.0) * p["sat_mult"] + p["wb_v"], 16.0, 240.0)
+
+    # BT.709 TV-range YUV -> full RGB
+    yf = (y2 - 16.0) * (255.0 / 219.0)
+    cbf = (cb2 - 128.0) * (255.0 / 224.0)
+    crf = (cr2 - 128.0) * (255.0 / 224.0)
+    ro = np.clip(yf + 1.5748 * crf, 0.0, 255.0)
+    go = np.clip(yf - 0.1873 * cbf - 0.4681 * crf, 0.0, 255.0)
+    bo = np.clip(yf + 1.8556 * cbf, 0.0, 255.0)
+    out = np.stack([ro, go, bo], axis=-1).astype(np.uint8)
+    note = f"Y={st['yavg']:.0f}[{st['ylow']:.0f}-{st['yhigh']:.0f}](g{p['g_exp']:.2f},u{p['wb_u']:+.1f},v{p['wb_v']:+.1f},S={st['satavg']:.0f}x{p['sat_mult']:.2f})"
+    return Image.fromarray(out, mode="RGB"), note
 
 
 def precompose_framed_image(src_path: str, out_png: str, frame_y: int = 860, max_fh: int = 860, trim_top_px: int = 0) -> str:
@@ -155,7 +270,7 @@ def precompose_framed_image(src_path: str, out_png: str, frame_y: int = 860, max
             im = im.crop((0, trim_top_px, im.width, im.height))
         iw, ih = im.size
         sw, sh_bg = W // 4, H // 4
-        bg = cover_crop_pil(im, sw, sh_bg).filter(ImageFilter.GaussianBlur(9)).resize((W, H), Image.Resampling.BILINEAR).convert("RGBA")
+        bg = cover_crop_pil(im, sw, sh_bg, v_bias=0.35).filter(ImageFilter.GaussianBlur(9)).resize((W, H), Image.Resampling.BILINEAR).convert("RGBA")
         bg = Image.alpha_composite(bg, Image.new("RGBA", (W, H), (15, 23, 42, 118)))
 
         max_fw = 1016
@@ -176,40 +291,56 @@ def precompose_framed_image(src_path: str, out_png: str, frame_y: int = 860, max
     return out_png
 
 
-def precompose_collage_images(paths: list, out_png: str, max_bottom_y: int = 1920, gap: int = 10) -> str:
-    """Stack 2 or 3 landscape photos cleanly to fill 1080x1920 (no empty blur bars!)."""
+def precompose_collage_images(
+    paths: list,
+    out_png: str,
+    grade_cfg: dict = None,
+    use_norm: bool = True,
+    max_bottom_y: int = 1920,
+    gap: int = 10,
+) -> tuple:
+    """Stack 2 or 3 landscape photos cleanly with per-panel color normalization & head-safe 0.30 crop."""
     W, H = 1080, 1920
     n = len(paths)
     canvas = Image.new("RGB", (W, H), (15, 23, 42))
     total_h = max(400, min(H, int(max_bottom_y)))
     panel_h = (total_h - gap * (n - 1)) // n
     draw = ImageDraw.Draw(canvas)
+    panel_notes = []
     for idx, p in enumerate(paths):
         with Image.open(p) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
-            panel = cover_crop_pil(im, W, panel_h)
+            panel = cover_crop_pil(im, W, panel_h, v_bias=0.30)
+            if use_norm and grade_cfg is not None:
+                panel, pnote = normalize_pil_panel(panel, grade_cfg)
+                panel_notes.append(f"p{idx}:{pnote}")
         y0 = idx * (panel_h + gap)
         canvas.paste(panel, (0, y0))
-        # Crisp subtle divider highlights between stacked panels
         if idx > 0:
             draw.line([(0, y0), (W, y0)], fill=(255, 255, 255), width=2)
         if idx < n - 1:
             draw.line([(0, y0 + panel_h - 1), (W, y0 + panel_h - 1)], fill=(255, 255, 255), width=2)
     canvas.save(out_png)
-    return out_png
+    return out_png, " ".join(panel_notes)
 
 
 def measure_clip_color_stats(src_path: str, src_ss: float, dur: float, is_image: bool = False) -> dict:
-    y_vals, u_vals, v_vals, s_vals = [], [], [], []
+    yl_vals, y_vals, yh_vals, u_vals, v_vals, s_vals = [], [], [], [], [], []
     fracs = (0.0,) if is_image else (0.20, 0.50, 0.80)
     for frac in fracs:
         cmd = ["ffmpeg", "-v", "error"]
         if not is_image:
             cmd += ["-ss", f"{max(0.0, src_ss + dur * frac):.3f}"]
-        cmd += ["-i", src_path, "-frames:v", "1", "-vf", "scale=160:-2,signalstats,metadata=mode=print:file=-", "-f", "null", "-"]
+        cmd += [
+            "-i", src_path, "-frames:v", "1",
+            "-vf", "scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p,scale=160:-2,signalstats,metadata=mode=print:file=-",
+            "-f", "null", "-",
+        ]
         r = subprocess.run(cmd, capture_output=True, text=True)
         txt = r.stdout + "\n" + r.stderr
+        myl = re.search(r"YLOW=([0-9.]+)", txt)
         my = re.search(r"YAVG=([0-9.]+)", txt)
+        myh = re.search(r"YHIGH=([0-9.]+)", txt)
         mu = re.search(r"UAVG=([0-9.]+)", txt)
         mv = re.search(r"VAVG=([0-9.]+)", txt)
         ms = re.search(r"SATAVG=([0-9.]+)", txt)
@@ -217,15 +348,21 @@ def measure_clip_color_stats(src_path: str, src_ss: float, dur: float, is_image:
             y_vals.append(float(my.group(1)))
             u_vals.append(float(mu.group(1)))
             v_vals.append(float(mv.group(1)))
+            if myl:
+                yl_vals.append(float(myl.group(1)))
+            if myh:
+                yh_vals.append(float(myh.group(1)))
             if ms:
                 s_vals.append(float(ms.group(1)))
     if not y_vals:
-        return {"yavg": 120.0, "uavg": 128.0, "vavg": 128.0, "satavg": 22.0, "ok": False}
+        return {"ylow": 34.0, "yavg": 118.0, "yhigh": 208.0, "uavg": 128.0, "vavg": 128.0, "satavg": 20.0, "ok": False}
     return {
+        "ylow": statistics.median(yl_vals) if yl_vals else 34.0,
         "yavg": statistics.median(y_vals),
+        "yhigh": statistics.median(yh_vals) if yh_vals else 208.0,
         "uavg": statistics.median(u_vals),
         "vavg": statistics.median(v_vals),
-        "satavg": statistics.median(s_vals) if s_vals else 22.0,
+        "satavg": statistics.median(s_vals) if s_vals else 20.0,
         "ok": True,
     }
 
@@ -242,61 +379,60 @@ def build_color_filters(
 ):
     filters = []
     notes = []
-    b_corr, g_corr, wb_r, wb_b, sat_mult = 0.0, 1.0, 0.0, 0.0, 1.0
+    np_cfg = {
+        "src_lo": 16.0, "dst_lo": 16.0, "slope": 1.0,
+        "g_exp": 1.0, "b_shift": 0.0,
+        "wb_u": 0.0, "wb_v": 0.0, "sat_mult": 1.0,
+    }
+
+    if use_norm and not is_image:
+        cinfo = probe_color_info(src_path)
+        is_hdr = cinfo["transfer"] in ("arib-std-b67", "smpte2084")
+        is_bt2020 = "bt2020" in cinfo["space"] or "bt2020" in cinfo["primaries"]
+        if is_hdr:
+            filters.append(
+                "zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable,"
+                "zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p"
+            )
+            notes.append("hdr->bt709")
+        elif is_bt2020:
+            filters.append("colorspace=all=bt709:fast=1")
+            notes.append("bt2020->bt709")
+
+    # ALWAYS normalize range & matrix to BT.709 TV range BEFORE lutyuv (fixes full-range JPG vs TV-range MOV!)
+    filters.append("scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p")
 
     if use_norm:
-        if not is_image:
-            cinfo = probe_color_info(src_path)
-            is_hdr = cinfo["transfer"] in ("arib-std-b67", "smpte2084")
-            is_bt2020 = "bt2020" in cinfo["space"] or "bt2020" in cinfo["primaries"]
-            if is_hdr:
-                filters.append(
-                    "zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable,"
-                    "zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p"
-                )
-                notes.append("hdr->bt709")
-            elif is_bt2020:
-                filters.append("colorspace=all=bt709:fast=1")
-                notes.append("bt2020->bt709")
-
         st = measure_clip_color_stats(src_path, src_ss, dur, is_image=is_image)
         if st["ok"]:
-            target_luma = float(grade_cfg.get("target_luma", 120.0))
-            max_b = float(grade_cfg.get("max_brightness_shift", 0.10))
-            max_g = float(grade_cfg.get("max_gamma_shift", 0.16))
-            wb_str = float(grade_cfg.get("wb_strength", 0.55))
-            max_wb = float(grade_cfg.get("max_wb_shift", 0.08))
-
-            b_corr = clamp((target_luma - st["yavg"]) / 255.0 * 0.45, -max_b, max_b)
-            g_corr = clamp(1.0 + (target_luma - st["yavg"]) / 255.0 * 0.65, 1.0 - max_g, 1.0 + max_g)
-            du = (128.0 - st["uavg"]) / 128.0
-            dv = (128.0 - st["vavg"]) / 128.0
-            wb_b = clamp(du * wb_str, -max_wb, max_wb)
-            wb_r = clamp(dv * wb_str, -max_wb, max_wb)
-
-            sat_note = ""
-            if grade_cfg.get("auto_normalize_saturation", True):
-                t_sat = float(grade_cfg.get("target_sat", 22.0))
-                max_s = float(grade_cfg.get("max_sat_shift", 0.14))
-                sat_mult = clamp(1.0 + (t_sat - st["satavg"]) / 60.0 * 0.45, 1.0 - max_s, 1.0 + max_s)
-                sat_note = f",S={st['satavg']:.0f}x{sat_mult:.2f}"
-            notes.append(f"Y={st['yavg']:.0f}(b{b_corr:+.2f},g{g_corr:.2f},wbR{wb_r:+.2f},wbB{wb_b:+.2f}{sat_note})")
+            np_cfg = compute_yuv_norm_params(st, grade_cfg)
+            notes.append(
+                f"Y={st['yavg']:.0f}[{st['ylow']:.0f}-{st['yhigh']:.0f}]"
+                f"(g{np_cfg['g_exp']:.2f},u{np_cfg['wb_u']:+.1f},v{np_cfg['wb_v']:+.1f},S={st['satavg']:.0f}x{np_cfg['sat_mult']:.2f})"
+            )
 
     if use_grade and fast_yuv:
-        # Native YUV420P 256-entry LUT cinematic look (~7.5x faster than RGB curves+colorbalance!)
-        tot_sat = float(grade_cfg.get("saturation", 1.08)) * sat_mult
-        g_exp = 1.0 / max(0.70, g_corr)
-        b_shift = b_corr * 155.0
-        u_shift = wb_b * 26.0 + 1.4  # subtle cool shadow cinema tint
-        v_shift = wb_r * 26.0 + 1.0  # subtle warm skin highlight bias
+        # Cohesive native YUV420P 256-entry LUT (convergent exposure/WB/sat + warm editorial cinema S-curve)
+        tot_sat = float(grade_cfg.get("saturation", 1.06)) * np_cfg["sat_mult"]
+        u_tint = float(grade_cfg.get("cinema_u_tint", -2.2))
+        v_tint = float(grade_cfg.get("cinema_v_tint", 2.4))
+        u_shift = np_cfg["wb_u"] + u_tint
+        v_shift = np_cfg["wb_v"] + v_tint
+        s_lo = np_cfg["src_lo"]
+        d_lo = np_cfg["dst_lo"]
+        slp = np_cfg["slope"]
+        g_exp = np_cfg["g_exp"]
+        b_sh = np_cfg["b_shift"]
+
+        lin_norm = f"clip(({d_lo:.2f}+(val-{s_lo:.2f})*{slp:.4f}-16)/219\\,0\\,1)"
+        g_term = f"pow({lin_norm}\\,{g_exp:.4f})"
         y_expr = (
-            f"clip(16+219*(0.025+0.945*(pow(clip((val-16)/219\\,0\\,1)\\,{g_exp:.4f})"
-            f"-0.032*sin(6.2832*pow(clip((val-16)/219\\,0\\,1)\\,{g_exp:.4f}))))"
-            f"+{b_shift:.2f}\\,16\\,235)"
+            f"clip(16+219*(0.020+0.960*({g_term}-0.032*sin(6.2832*{g_term})))"
+            f"+{b_sh:.2f}\\,16\\,235)"
         )
         u_expr = f"clip(128+(val-128)*{tot_sat:.3f}+{u_shift:.2f}\\,16\\,240)"
         v_expr = f"clip(128+(val-128)*{tot_sat:.3f}+{v_shift:.2f}\\,16\\,240)"
-        contrast = float(grade_cfg.get("contrast", 1.06))
+        contrast = float(grade_cfg.get("contrast", 1.07))
         vignette = grade_cfg.get("vignette", "PI/8.0")
         filters.extend([
             f"lutyuv=y='{y_expr}':u='{u_expr}':v='{v_expr}'",
@@ -306,12 +442,16 @@ def build_color_filters(
         notes.append("cine-yuv")
     elif use_grade:
         if use_norm:
-            filters.append(f"eq=brightness={b_corr:.4f}:gamma={g_corr:.4f}")
+            b_rgb = clamp(np_cfg["b_shift"] / 219.0, -0.16, 0.16)
+            g_rgb = clamp(1.0 / max(0.65, np_cfg["g_exp"]), 0.72, 1.35)
+            wb_r = clamp(np_cfg["wb_v"] / 80.0, -0.18, 0.18)
+            wb_b = clamp(np_cfg["wb_u"] / 80.0, -0.18, 0.18)
+            filters.append(f"eq=brightness={b_rgb:.4f}:gamma={g_rgb:.4f}")
             filters.append(f"colorbalance=rm={wb_r:.4f}:bm={wb_b:.4f}:rh={wb_r * 0.7:.4f}:bh={wb_b * 0.7:.4f}")
         curves = grade_cfg.get("curves", DEFAULT_CINEMATIC_GRADE["curves"])
         cb = grade_cfg.get("colorbalance", DEFAULT_CINEMATIC_GRADE["colorbalance"])
         contrast = float(grade_cfg.get("contrast", DEFAULT_CINEMATIC_GRADE["contrast"]))
-        sat = float(grade_cfg.get("saturation", DEFAULT_CINEMATIC_GRADE["saturation"])) * sat_mult
+        sat = float(grade_cfg.get("saturation", DEFAULT_CINEMATIC_GRADE["saturation"])) * np_cfg["sat_mult"]
         unsharp = grade_cfg.get("unsharp", DEFAULT_CINEMATIC_GRADE["unsharp"])
         vignette = grade_cfg.get("vignette", DEFAULT_CINEMATIC_GRADE["vignette"])
         filters.extend([
@@ -324,7 +464,7 @@ def build_color_filters(
         notes.append("cine-rgb")
     else:
         filters.extend([
-            f"eq=contrast=1.05:saturation={1.08 * sat_mult:.3f}",
+            f"eq=contrast=1.05:saturation={1.06 * np_cfg['sat_mult']:.3f}",
             "vignette=PI/8.0:eval=init",
         ])
 
@@ -477,9 +617,13 @@ def main():
             "is_break": rc["is_break"],
         })
 
+    sample_vid = next((s["src"] for s in segments if not s["is_image"] and os.path.isfile(s["src"])), None)
+    hw_dec = detect_hw_decoder(args.hwaccel, sample_vid)
+
     print(
         f"Rendering {len(segments)} clips @ {fps} fps "
-        f"(stage_enc={fast_enc}, final_enc={final_enc}, grade={'yuv-fast' if fast_yuv else 'rgb'}, auto_norm={use_norm})...",
+        f"(hw_dec={hw_dec or 'cpu'}, stage_enc={fast_enc}, final_enc={final_enc}, "
+        f"grade={'yuv-fast' if fast_yuv else 'rgb'}, auto_norm={use_norm})...",
         flush=True,
     )
 
@@ -511,12 +655,6 @@ def main():
         else:
             z_expr = f"1.004+0.048*min(1\\,t/{dur:.4f})"
 
-        color_filters, note = build_color_filters(
-            seg["src"], seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
-            is_image=seg["is_image"], fast_yuv=fast_yuv,
-        )
-        # Apply color grading & static vignette BEFORE fps=60 (native 30fps = 2x less CPU work!)
-        pre_grade_chain = ",".join(color_filters)
         zoom_pix = "nv12" if fast_enc == "h264_qsv" else "yuv420p"
         post_fps_zoom = ",".join([
             f"fps={fps}",
@@ -528,6 +666,9 @@ def main():
         ])
 
         pre_trim = f"crop=iw:ih-{trim_top}:0:{trim_top}," if trim_top > 0 else ""
+        use_hw_dec_this = bool(hw_dec) and (not seg["is_image"]) and not (seg["fit"] == "collage" and seg["extra_paths"])
+        dec_args = ["-hwaccel", hw_dec] if use_hw_dec_this else []
+        note = ""
 
         if seg["fit"] == "collage" and seg["extra_paths"]:
             all_paths = [seg["src"]] + seg["extra_paths"][:2]
@@ -535,7 +676,16 @@ def main():
             fg_note = f"collage({n_p})"
             if seg["is_image"]:
                 c_png = os.path.join(seg_dir, f"collage_{seg['idx']:02d}.png")
-                precompose_collage_images(all_paths, c_png, max_bottom_y=seg["collage_max_y"])
+                _, c_note = precompose_collage_images(
+                    all_paths, c_png, grade_cfg=grade_cfg, use_norm=use_norm, max_bottom_y=seg["collage_max_y"]
+                )
+                # Panels already normalized individually in BT.709 YUV; apply identical cinema look only
+                color_filters, g_note = build_color_filters(
+                    c_png, 0.0, dur, grade_cfg, use_grade, use_norm=False,
+                    is_image=True, fast_yuv=fast_yuv,
+                )
+                note = f"{c_note} {g_note}".strip()
+                pre_grade_chain = ",".join(color_filters)
                 inp = ["-loop", "1", "-framerate", "30", "-t", f"{dur + 0.5:.3f}", "-i", c_png]
                 vf_args = ["-vf", f"setsar=1,{pre_grade_chain},{post_fps_zoom}"]
             else:
@@ -543,23 +693,41 @@ def main():
                 inp = []
                 fc_parts = []
                 lbls = []
+                p_notes = []
                 for pi, pp in enumerate(all_paths):
                     inp += ["-ss", f"{seg['src_ss']:.3f}", "-t", f"{dur + 0.8:.3f}", "-i", pp]
+                    p_filters, pn = build_color_filters(
+                        pp, seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
+                        is_image=False, fast_yuv=fast_yuv,
+                    )
+                    p_notes.append(f"p{pi}:{pn}")
                     fc_parts.append(
                         f"[{pi}:v]scale=1080:{panel_h}:force_original_aspect_ratio=increase:flags=fast_bilinear,"
-                        f"crop=1080:{panel_h},setsar=1,pad=1080:{panel_h + (10 if pi < n_p - 1 else 0)}:0:0:color=#0F172A[p{pi}]"
+                        f"crop=1080:{panel_h}:0:trunc((ih-{panel_h})*0.30/2)*2,setsar=1,{','.join(p_filters)},"
+                        f"pad=1080:{panel_h + (10 if pi < n_p - 1 else 0)}:0:0:color=#0F172A[p{pi}]"
                     )
                     lbls.append(f"[p{pi}]")
-                fc_parts.append(f"{''.join(lbls)}vstack=inputs={n_p},crop=1080:1920,{pre_grade_chain},{post_fps_zoom}[vout]")
+                note = " ".join(p_notes)
+                fc_parts.append(f"{''.join(lbls)}vstack=inputs={n_p},crop=1080:1920,{post_fps_zoom}[vout]")
                 vf_args = ["-filter_complex", ";".join(fc_parts), "-map", "[vout]"]
         elif seg["fit"] == "framed" and seg["is_image"]:
             fg_note = f"framed(pil,y={seg['frame_y']})"
+            color_filters, note = build_color_filters(
+                seg["src"], seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
+                is_image=True, fast_yuv=fast_yuv,
+            )
+            pre_grade_chain = ",".join(color_filters)
             framed_png = os.path.join(seg_dir, f"framed_{seg['idx']:02d}.png")
             precompose_framed_image(seg["src"], framed_png, frame_y=seg["frame_y"], max_fh=seg["frame_max_h"], trim_top_px=trim_top)
             inp = ["-loop", "1", "-framerate", "30", "-t", f"{dur + 0.5:.3f}", "-i", framed_png]
             vf_args = ["-vf", f"setsar=1,{pre_grade_chain},{post_fps_zoom}"]
         elif seg["fit"] == "framed":
             fg_note = f"framed(vid,y={seg['frame_y']})"
+            color_filters, note = build_color_filters(
+                seg["src"], seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
+                is_image=False, fast_yuv=fast_yuv,
+            )
+            pre_grade_chain = ",".join(color_filters)
             inp = ["-ss", f"{seg['src_ss']:.3f}", "-t", f"{dur + 0.8:.3f}", "-i", seg["src"]]
             fc_seg = (
                 f"[0:v]{pre_trim}setsar=1,split=2[bg_in][fg_in];"
@@ -572,6 +740,11 @@ def main():
             vf_args = ["-filter_complex", fc_seg, "-map", "[vout]"]
         else:
             fg_note = "cover"
+            color_filters, note = build_color_filters(
+                seg["src"], seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
+                is_image=seg["is_image"], fast_yuv=fast_yuv,
+            )
+            pre_grade_chain = ",".join(color_filters)
             inp = (
                 ["-loop", "1", "-framerate", "30", "-t", f"{dur + 0.5:.3f}", "-i", seg["src"]]
                 if seg["is_image"]
@@ -579,20 +752,29 @@ def main():
             )
             vf_str = (
                 f"{pre_trim}scale=1080:1920:force_original_aspect_ratio=increase:flags=fast_bilinear,"
-                f"crop=1080:1920:trunc((iw-1080)*{cx:.3f}/2)*2:trunc((ih-1920)*0.5/2)*2,"
+                f"crop=1080:1920:trunc((iw-1080)*{cx:.3f}/2)*2:trunc((ih-1920)*0.30/2)*2,"
                 f"setsar=1,{pre_grade_chain},{post_fps_zoom}"
             )
             vf_args = ["-vf", vf_str]
 
-        cmd = [
-            "ffmpeg", "-y", *inp, *vf_args,
-            "-frames:v", str(seg["n_frames"]),
-            *encoder_args(fast_enc, "seg", h264_level),
-            "-video_track_timescale", str(fps),
-            *bt709_args(fast_enc),
-            "-an", out_seg,
-        ]
-        run_ffmpeg(cmd, f"Seg {seg['idx']} ({seg['cid']})")
+        def make_cmd(extra_dec: list) -> list:
+            return [
+                "ffmpeg", "-y", *extra_dec, *inp, *vf_args,
+                "-frames:v", str(seg["n_frames"]),
+                *encoder_args(fast_enc, "seg", h264_level),
+                "-video_track_timescale", str(fps),
+                *bt709_args(fast_enc),
+                "-an", out_seg,
+            ]
+
+        try:
+            run_ffmpeg(make_cmd(dec_args), f"Seg {seg['idx']} ({seg['cid']})")
+        except RuntimeError:
+            if dec_args:
+                print(f"  [hwdec fallback] seg_{seg['idx']:02d} ({seg['cid']}): retrying with CPU decode", flush=True)
+                run_ffmpeg(make_cmd([]), f"Seg {seg['idx']} ({seg['cid']}) CPU-dec")
+            else:
+                raise
         trim_tag = f" trimTop={trim_top}" if trim_top > 0 else ""
         print(f"  OK seg_{seg['idx']:02d} ({seg['cid']}, {seg['n_frames']}f, {fg_note}{trim_tag}) [{note}]", flush=True)
         return seg["idx"], out_seg
@@ -627,9 +809,10 @@ def main():
             cur_lbl = next_lbl
     else:
         chunks = [segments[i:i + cs] for i in range(0, len(segments), cs)]
-        chunk_infos = []
-        print(f"Auto-chunking {len(segments)} clips into {len(chunks)} xfade groups (chunk_size={cs}, enc={fast_enc})...", flush=True)
-        for ci, ch in enumerate(chunks):
+        print(f"Auto-chunking {len(segments)} clips into {len(chunks)} parallel xfade groups (chunk_size={cs}, workers=2, enc={fast_enc})...", flush=True)
+
+        def render_chunk(ci_ch):
+            ci, ch = ci_ch
             out_ch = os.path.join(chunk_dir, f"chunk_{ci:02d}.mp4")
             if len(ch) == 1:
                 run_ffmpeg(["ffmpeg", "-y", "-i", seg_paths[ch[0]["idx"]], "-c", "copy", out_ch], f"Chunk {ci}")
@@ -662,12 +845,15 @@ def main():
                 ch_dur = probe_dur(out_ch)
                 print(f"  Chunk {ci:02d}: {len(ch)} clips -> {ch_dur:.3f}s (expected ~{c_cum:.3f}s)", flush=True)
             last_seg = ch[-1]
-            chunk_infos.append({
+            return ci, {
                 "path": out_ch,
                 "dur": ch_dur,
                 "transition": last_seg["transition"],
                 "trans_dur": last_seg["trans_dur"],
-            })
+            }
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as cex:
+            chunk_infos = [info for _, info in sorted(cex.map(render_chunk, enumerate(chunks)))]
 
         inputs = []
         fc = []

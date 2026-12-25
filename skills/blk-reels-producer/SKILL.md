@@ -35,8 +35,8 @@ Place `PlusJakartaSans-ExtraBold.ttf`, `PlusJakartaSans-Bold.ttf`, and `SpaceGro
 
 Read [references/design-system.md](./references/design-system.md) for the mandatory visual specification, [references/humas-diy-playbook.md](./references/humas-diy-playbook.md) for copywriting/hook formulas, and [references/capcut-transitions.md](./references/capcut-transitions.md) for fast `slide`/`wipe` transition choreography before designing `timeline.json`.
 
-### Quick 1-Command Production (`produce_reels.py`, `v1.5.0`)
-After authoring `timeline.json`, run the entire pipeline + automated verification (`ffprobe`, `+faststart`, `ebur128`, safe-zone pixel audit, and 12-frame `verify_sheet.jpg`) in one command:
+### Quick 1-Command Production (`produce_reels.py`, `v1.7.0`)
+After authoring `timeline.json`, run the entire pipeline + preflight validator + automated verification (`ffprobe`, `+faststart`, `ebur128`, safe-zone pixel audit, cross-frame BT.709 color uniformity std-dev, and 12-frame `verify_sheet.jpg`) in one command (add `--clean-work` to remove intermediate `segments`/`chunks` after `PASS`):
 ```bash
 python scripts/produce_reels.py --timeline ./blk_work/timeline.json --clips-meta ./blk_work/clips/meta.json --bgm ./blk_work/bgm.wav --work-dir ./blk_work --target-dur 60 --vocal-bgm --transition-sfx --fps 60 --hwaccel auto --out ./Reels_BLK_Magelang.mp4
 ```
@@ -87,7 +87,7 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
 3. **Mandatory Audio Check:** Listen to `./blk_work/final_audio.mp3` to verify natural Indonesian presenter intonation, smooth NO-VO music swells, and zero clipping.
 
 ### Step 5: Render Parallel Overlays & GPU-Accelerated `60 fps` Reels Video
-1. Generate the single-pass `ffconcat` overlay stream in parallel (`--workers`, bundled fonts, zero blue/white wash, compact dark backdrop chips, unified caption design with active-word micro-pop `1.07x`, dark frosted compact CTA card in `documentary` mode, smooth `0.15s` header exit animations, strict `top: 288px` / `bottom: 420px` safe zone):
+1. Generate the single-pass `ffconcat` overlay stream in parallel (`--workers`, bundled fonts, zero blue/white wash, compact dark backdrop chips, unified caption design with active-word micro-pop `1.07x`, dark frosted compact CTA card in `documentary` mode, smooth `0.15s` header exit animations, strict `top: 211px` / `bottom: 15%` `<=1632px` safe zone):
    ```bash
    # Preview with safe-zone guides (30 fps draft)
    python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --mode documentary --no-edge-scrim --show-safe-zone-guides --out-dir ./blk_work/overlays_preview
@@ -95,7 +95,7 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
    # Final render (guides MUST be off! edge_scrim is False by default)
    python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --mode documentary --no-safe-zone-guides --out-dir ./blk_work/overlays
    ```
-2. Assemble normalized portrait segments with **per-camera `YAVG`/`UAVG`/`VAVG`/`SATAVG` auto-normalization + consistent cinematic film grade**, native `"fit": "framed"` & `"trim_top_px"`, direct photo input, auto hardware acceleration (`--hwaccel auto`: NVENC → QSV → AMF → `libx264`), and auto-chunked `slide`/`wipe` `xfade` transitions:
+2. Assemble normalized portrait segments with **BT.709 TV-range normalization + 6-metric percentile/WB/SAT convergence + per-panel collage normalization + head-safe `0.30` crop + consistent warm editorial cinema film grade**, native `"fit": "collage"`/`"framed"` & `"trim_top_px"`, CUDA decode fallback, auto GPU encode (`--hwaccel auto`: NVENC → QSV → AMF → `libx264`), and parallel auto-chunked `slide`/`wipe` `xfade` transitions:
    ```bash
    # Draft (30 fps)
    python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays_preview/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --draft --hwaccel auto --out ./Reels_BLK_Magelang_draft.mp4
@@ -107,8 +107,8 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
 ### Step 6: Verify Quality & Upload to Google Drive
 1. Run `ffprobe` to verify `1080×1920`, `60 fps` (final), `bt709` SDR, `AAC 48 kHz stereo`, and exact duration match.
 2. Inspect contact sheets to verify:
-   - Top Safe Zone (`0–288px`) and Bottom Safe Zone (`1500–1920px`) are completely clean (`showSafeZoneGuides: false`).
-   - Right UI margin (`x > 940px`, `y > 960px`) is clear of important text/buttons.
+   - Top Safe Zone (`0–211px` / 11%) and Bottom Safe Zone (`1632–1920px` / 15%) are completely clean (`showSafeZoneGuides: false`).
+   - Right UI margin (`x > 961px`, `y > 960px`) is clear of important text/buttons.
    - Alternating Dark (`Electric Cobalt`) ↔ Light (`Cloud Mist`) themes look sharp, headlines are max 2 lines, and `music_break` frames have no subtitles.
    - In Documentary Mode, participant faces remain unobstructed.
 3. Upload to the user's Google Drive folder via `gdrive mutate upload <mp4> --parent <DRIVE_FOLDER_ID>` and provide a ready-to-copy caption (`📍/🗓️/🎯` + `#SobatKompeten #BLKMagelang`).

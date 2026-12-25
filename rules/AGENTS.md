@@ -12,15 +12,15 @@ Saat pengguna meminta pembuatan, penyuntingan, atau perencanaan konten Instagram
    - Ikuti spesifikasi lengkap di `skills/blk-reels-producer/references/design-system.md`.
    - **Anti-Latar Polos:** Gunakan **3-zone radial gradient** (`spotlight` → `midtone` → `vignette`) + *subtle noise/grain* (`0.03–0.05`). Seling-seling tema **Gelap (`Electric Cobalt`: `#3B82F6`/`#1D4ED8`/`#1E3A8A`) ↔ Terang (`Cloud Mist`: `#F8FAFC`/`#EEF2F6`/`#DCE4EE`)** tiap 3–5 detik untuk *pattern interrupt*, dengan aksen terkunci `#FACC15` (kuning) dan `#FF6B35` (coral orange). Tema opsional (`Petrol Klasik`, `Krem Klasik`) hanya dipakai bila diminta eksplisit.
    - **Tipografi & Headline Budget:** Display `Plus Jakarta Sans` (`800`/`700`, `-0.03em`, line-height `1.05`) dan Label/Eyebrow `Space Grotesk` (`700`, uppercase, `+0.08em`). Batasi headline **maksimal 2 baris (2–4 kata inti)** per scene; turunkan detail ke eyebrow/pill badge.
-   - **Safe Zone Ketat IG Reels (`1080×1920`, `v1.6.0`):**
+   - **Safe Zone Ketat IG Reels (`1080×1920`, `v1.7.0`):**
      - **Top Margin (`0–211px` / 11% atas):** WAJIB **kosong bersih**. **Judul statis (atas)** ditempatkan tepat di **`top: 11%` (`211px`), `left: 6%` (`65px`)** dengan ukuran ringkas (~15% lebih kecil: pill `24px`, headline `46px` maks 2 baris).
      - **Bottom Margin (`1632–1920px` / 15% bawah):** WAJIB **kosong bersih** dari teks/badge/footer default. **Subtitle dinamis (bawah)** ditempatkan di **`bottom: 15%` (`<=1632px`), rata tengah (`cx=540px`), `max-width: 78%` (`842px`)**, **maksimal 2 baris**, padding kotak tipis (`18×7px`), tanpa koma/titik ujung kalimat.
      - **Right UI Margin (`x > 961px`, khusus `y > 960px`):** hindari ujung teks/tombol agar tidak tertimpa ikon Like/Comment/Share/Save.
      - Wajib hormati toggle `showSafeZoneGuides` (default `true` saat preview, **wajib `false`** saat render final) dan `showFooterContact` (default `false`).
-   - **Mode Dokumentasi Kegiatan (`v1.6.0`):**
+   - **Mode Dokumentasi Kegiatan (`v1.7.0`):**
      - **DILARANG** memasang *overlay* / *scrim* biru atau putih transparan yang menutup layar video asli (`edge_scrim: false` by default). Biarkan video asli tampil bersih dan tajam.
-     - **Kolase 2–3 Foto Landscape Layar Penuh:** untuk foto/video landscape (`16:9`), utamakan `"fit": "collage"` (`extra_clip_ids`) berisi **2–3 foto ditumpuk penuh** (`1080×633` untuk 3 foto, `1080×955` untuk 2 foto) dibanding satu foto kecil ber-bar blur kosong.
-     - **Filter Sinematik Konsisten Multi-Kamera:** terapkan *color grading* sinematik native `yuv420p` (`lutyuv` cepat sebelum `fps=60`) yang identik dari awal hingga akhir + **auto-normalisasi `YAVG`, `UAVG`/`VAVG`, dan `SATAVG` (`target_sat: 22.0`) per klip**.
+     - **Kolase 2–3 Foto Landscape Layar Penuh:** untuk foto/video landscape (`16:9`), utamakan `"fit": "collage"` (`extra_clip_ids`) berisi **2–3 foto ditumpuk penuh** (`1080×633` untuk 3 foto, `1080×955` untuk 2 foto) dibanding satu foto kecil ber-bar blur kosong, dengan *head-safe crop* (`v_bias=0.30`).
+     - **Filter Sinematik Seragam Anti-Blontang Multi-Kamera:** normalisasi rentang warna ke **BT.709 TV range** (`scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p`) sebelum `signalstats` dan `lutyuv`, konvergensi 6 metrik (`YLOW`, `YAVG`, `YHIGH`, `UAVG`, `VAVG`, `SATAVG`, *warm editorial tint* `U=-2.2, V=+2.4`), serta normalisasi individual tiap panel kolase.
      - **Caption Seragam 1 Desain (`0:00` → akhir) + Micro-Pop:** chip gelap tipis (`#0F172A @ ~85%`, pad `18×7px`, maks 2 baris, `max-width 78%`, `bottom 15%`) + teks `#FFFFFF` + highlight kata aktif `#FACC15` dengan *micro-pop* `1.07x`.
      - **Backdrop Chip Kecil & Dark Frosted CTA:** setiap headline/pill dibungkus *backdrop chip* rapat; di mode dokumentasi gunakan **dark frosted CTA card** ringkas (`y=960–1540`, lebar `78%`) dan `frame_y` untuk foto `framed` agar wajah peserta di atasnya tetap terlihat jelas.
 
@@ -36,4 +36,4 @@ Saat pengguna meminta pembuatan, penyuntingan, atau perencanaan konten Instagram
 
 5. **Standar Ekspor & Verifikasi Wajib:**
    - Format final wajib: `MP4 (H.264 High 4.2)`, `1080×1920`, **`60 fps` final** (`30 fps` draft), warna **`bt709` SDR**, audio **`AAC 48 kHz stereo`**, flag **`+faststart`**, dengan **`showSafeZoneGuides: false`**.
-   - Sebelum menyerahkan atau mengunggah ke Google Drive, wajib verifikasi dengan `ffprobe`, dengarkan hasil campuran audio, dan cek *contact sheet* visual frame-by-frame—termasuk memastikan **Top `0–288px` dan Bottom `1500–1920px` benar-benar kosong bersih**.
+   - Sebelum menyerahkan atau mengunggah ke Google Drive, wajib verifikasi dengan `ffprobe`, dengarkan hasil campuran audio, dan cek *contact sheet* visual frame-by-frame—termasuk memastikan **Top `0–211px` (11%) dan Bottom `1632–1920px` (15%) benar-benar kosong bersih** serta keseragaman warna lintas frame (`BT.709` std-dev rendah).

@@ -45,7 +45,7 @@ Gunakan spesifikasi ini sebagai standar visual wajib untuk seluruh komposisi vid
 
 ---
 
-## 2. Canvas & Instagram Reels Safe Zone (`1080 × 1920`, `v1.6.0`)
+## 2. Canvas & Instagram Reels Safe Zone (`1080 × 1920`, `v1.7.0`)
 
 Seluruh teks utama, judul, subtitle, kartu, dan tombol CTA **WAJIB** mengikuti layout presisi Instagram Reels berikut:
 
@@ -82,8 +82,8 @@ Seluruh teks utama, judul, subtitle, kartu, dan tombol CTA **WAJIB** mengikuti l
 - **Transisi Antar Scene:** Cepat dan tegas (`10–12 frame` di `60 fps`) memakai `slide` atau `wipe` — jangan pakai crossfade lambat.
 - **Komposisi Objek / Cutout:**
   - Gunakan cutout PNG transparan atau ilustrasi vektor bersih di depan *shape/arch* kontras (khusus **Mode Motion Graphics** yang memakai 3-zone radial gradient penuh).
-  - Untuk **Mode Dokumentasi Kegiatan (`v1.4.0`):**
+  - Untuk **Mode Dokumentasi Kegiatan (`v1.7.0`):**
     - **Tanpa Overlay Biru/Putih Transparan (`edge_scrim: false`):** Jangan menutupi video asli dengan *wash*/gradasi biru atau putih transparan.
-    - **Color Grading Sinematik Konsisten Multi-Kamera:** Seluruh klip (VO maupun `music_break`) melewati *auto-normalisasi exposure (`YAVG`), white balance (`UAVG`/`VAVG`), dan saturasi (`SATAVG`)* + konversi HDR/BT.2020 → `bt709`, lalu satu *film look* sinematik identik (`curves` S-curve + *split-tone* teal-shadow / warm-highlight + `contrast 1.06`, `saturation 1.08`, `unsharp`, `vignette` halus). Klip/foto landscape dapat memakai `"fit": "framed"` (blurred-backdrop card) dan `"trim_top_px"` untuk memotong watermark sudut.
-    - **Backdrop Chip Ringkas, Exit Animation & Dark Frosted CTA:** Headline (maks 2 baris) dibungkus *rounded dark frosted chip* rapat (`#0F172A @ 84%`, aksen bar vertikal kiri `7px` kuning/coral) dengan animasi masuk `Easing.out(Easing.exp)` dan keluar halus (`0.15s`). Kartu CTA penutup menggunakan **dark frosted glass ringkas** di separuh bawah safe box (`y=835–1415`) agar wajah peserta di atasnya tetap terlihat jelas.
-    - **Desain Caption Seragam dari `0:00` hingga Akhir + Micro-Pop:** Seluruh blok VO menggunakan **satu desain caption konsisten**: *rounded dark chip* rapat (`#0F172A @ 85%`, radius `22px`), `Plus Jakarta Sans ExtraBold` (`44px`), teks `#FFFFFF` dengan kata aktif **`#FACC15`** ber-*micro-pop* (`1.07x`). Saat `music_break`, caption otomatis disembunyikan.
+    - **Color Grading Sinematik Seragam Anti-Blontang Multi-Kamera:** Seluruh klip (VO, `music_break`, foto tunggal, maupun tiap panel kolase) dinormalisasi ke **BT.709 TV range (`16–235`)** terlebih dulu, lalu melewati **konvergensi 6 metrik (`YLOW`, `YAVG`, `YHIGH`, `UAVG`, `VAVG`, `SATAVG`)** + *white balance* chroma (`±14` YUV) + *warm editorial cinema tint* (`U=-2.2, V=+2.4`) + S-curve/contrast/vignette identik. Klip/foto landscape diutamakan memakai `"fit": "collage"` (2–3 foto ditumpuk penuh dengan *head-safe crop* `v_bias=0.30`) atau `"fit": "framed"` + `"trim_top_px"`.
+    - **Backdrop Chip Ringkas, Exit Animation & Dark Frosted CTA:** Headline (maks 2 baris) dibungkus *rounded dark frosted chip* rapat (`#0F172A @ 84%`, aksen bar vertikal kiri `6px` kuning/coral) dengan animasi masuk `Easing.out(Easing.exp)` dan keluar halus (`0.15s`). Kartu CTA penutup menggunakan **dark frosted glass ringkas** (`y=960–1540`, lebar `78%`) agar wajah peserta di atasnya tetap terlihat jelas.
+    - **Desain Caption Seragam dari `0:00` hingga Akhir + Micro-Pop:** Seluruh blok VO menggunakan **satu desain caption konsisten**: *rounded dark chip* tipis (`#0F172A @ 85%`, pad `18×7px`, radius `16px`, maks 2 baris, `max-width 78%`, `bottom 15%`), `Plus Jakarta Sans ExtraBold` (`40px`), teks `#FFFFFF` dengan kata aktif **`#FACC15`** ber-*micro-pop* (`1.07x`). Saat `music_break`, caption otomatis disembunyikan.

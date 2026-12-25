@@ -2,10 +2,17 @@
 
 Plugin resmi Antigravity untuk memproduksi video **Instagram Reels & TikTok (9:16, `1080×1920`, `60 fps` final / `30 fps` draft)** **BLK Kabupaten Magelang (`@blkmagelang`)** menggunakan **BLK Magelang Reels Design System** (`Electric Cobalt` & `Cloud Mist`).
 
-## Fitur Utama (v1.6.0)
-- **Render 5–7× Lebih Cepat (`lutyuv` YUV420P + Full GPU Stage A/B/C):**
-  - Pipeline *color grading* sinematik berjalan **native di `yuv420p` (`lutyuv` S-curve/WB/sat) sebelum `fps=60`**, dengan `vignette:eval=init` dan `scale:flags=fast_bilinear` (benchmark: `11.28s` → `1.53s` per klip 3 detik!).
-  - Akselerasi GPU penuh di **Stage A, B, dan Stage C** (`h264_nvenc` → `h264_qsv` → `h264_amf` → `libx264`, plus `h264_metadata` bitstream filter agar metadata `bt709` & `High L42` selalu eksak; `--cpu-final` untuk opt-out).
+## Fitur Utama (v1.7.0)
+- **Color Grading Seragam Anti-Blontang (`BT.709 TV Range` + 6-Metric Convergence):**
+  - Normalisasi `scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p` dijalankan **sebelum `signalstats` dan `lutyuv`** sehingga JPG full-range (`0..255`) dan MOV TV-range (`16..235`) masuk di ruang warna identik.
+  - Konvergensi 6 metrik per klip (`YLOW`, `YAVG`, `YHIGH`, `UAVG`, `VAVG`, `SATAVG`) dengan *white balance* netralisasi chroma nyata (`±14` YUV), *warm editorial cinema tint* konsisten (`U=-2.2, V=+2.4`), serta normalisasi individual per panel di dalam kolase 2–3 foto/video via NumPy BT.709 YUV.
+  - *Head-safe crop* (`v_bias=0.30`) agar kepala/wajah peserta selalu aman di sepertiga atas.
+- **Pipeline Lebih Cepat (`CUDA Decode` + Full GPU Stage A/B/C + Parallel Stage B):**
+  - Decode hardware `-hwaccel cuda` otomatis aktif pada driver NVIDIA `>=581.x` (dengan fallback CPU otomatis per klip), encode GPU penuh di **Stage A, B, dan Stage C** (`h264_nvenc` → `h264_qsv` → `h264_amf` → `libx264`, plus `h264_metadata` `bt709`), dan encoding **Stage B chunk paralel (2 worker)**.
+  - Catatan NVIDIA GTX 1050 Ti: FFmpeg 9.1 mensyaratkan NVENC API `13.1` (driver `>=610.00`); gunakan FFmpeg 7.1 bila ingin mengaktifkan `h264_nvenc` pada driver `581.x` (API `13.0`).
+- **Preflight Validator, BPM Auto-Detect, `--clean-work`, & Headroom `-1.3 dBTP`:**
+  - `produce_reels.py` memvalidasi `timeline.json` & `meta.json` dalam 0.1s sebelum render, mendukung `--clean-work` untuk menghapus `segments`/`chunks` sementara setelah `PASS`, dan melaporkan **standar deviasi keseragaman warna BT.709 (12 frame)**.
+  - `fetch_youtube_audio.py` otomatis mengestimasi BPM dan menulis `<out>.meta.json`; `curate_drive_clips.py` langsung mendaftarkan foto mentah (`img_XX`, `is_image: true`) ke `meta.json`; headroom mastering `-1.3 dBTP` menjaga hasil AAC tetap `<= -1.0 dBFS`.
 - **Layout Teks Presisi Safe Zone IG Reels (`1080×1920`, `render_overlays.py`):**
   - **Judul statis (atas):** `top: 11%` (`211px`), `left: 6%` (`65px`), ukuran -15% (`24px` pill / `46px` headline maks 2 baris).
   - **Subtitle dinamis (bawah):** **`bottom: 15%` (`1632px`)**, rata tengah (`cx=540px`), `max-width: 78%` (`842px`), **maks 2 baris**, padding kotak tipis (`18×7px`, radius `16px`), tanpa koma/titik ujung, micro-pop `#FACC15` `1.07x`.

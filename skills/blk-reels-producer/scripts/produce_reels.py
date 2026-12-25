@@ -1,20 +1,82 @@
 #!/usr/bin/env python3
-"""Single-command end-to-end BLK Kabupaten Magelang Reels orchestrator + auto-verifier (v1.5.0).
+"""Single-command end-to-end BLK Kabupaten Magelang Reels orchestrator + auto-verifier (v1.7.0).
 
-Runs: BGM fetch (if needed) -> 3-RPM-safe VO -> dynamic audio mix -> parallel overlays
-      -> GPU-accelerated 60 fps render -> automated verification (ffprobe, +faststart,
-         ebur128, overlay safe-zone pixel audit, and 12-frame labeled verify_sheet.jpg).
+Runs: Preflight validator -> BGM fetch (+BPM meta) -> 3-RPM-safe VO -> dynamic audio mix
+      -> parallel overlays -> CUDA-decode + GPU-encode 60 fps render
+      -> automated verification (ffprobe, +faststart, ebur128, safe-zone pixel audit,
+         cross-frame BT.709 color uniformity std-dev, and 12-frame labeled verify_sheet.jpg).
 """
 import argparse
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
 import time
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+
+def preflight_validate(timeline_path: str, clips_meta_path: str):
+    """Fast 0.1s preflight check before launching any heavy render stage."""
+    with open(timeline_path, encoding="utf-8") as f:
+        tl = json.load(f)
+    with open(clips_meta_path, encoding="utf-8") as f:
+        meta = json.load(f)
+    errors = []
+    warnings = []
+    img_exts = {".jpg", ".jpeg", ".png", ".webp"}
+
+    for grp in tl.get("clip_groups", []):
+        bid = grp.get("block_id", "?")
+        for it in grp.get("clips", []):
+            cid = it.get("clip_id")
+            if cid not in meta:
+                errors.append(f"[{bid}] Missing clip_id '{cid}' in clips-meta")
+            else:
+                info = meta[cid]
+                ext = os.path.splitext(info.get("file", ""))[1].lower()
+                is_img = bool(info.get("is_image")) or (ext in img_exts)
+                src_ss = float(it.get("src_ss", 0.0))
+                dur = float(info.get("dur", 999.0))
+                if not is_img and src_ss >= dur - 0.1:
+                    errors.append(f"[{bid}] {cid} src_ss={src_ss:.2f}s >= dur={dur:.2f}s")
+            for ec in it.get("extra_clip_ids", []):
+                if ec not in meta:
+                    errors.append(f"[{bid}] Missing extra_clip_id '{ec}' in clips-meta")
+
+    for h in tl.get("headers", []):
+        lines = [ln for ln in (h.get("headline") or "").split("\n") if ln.strip()]
+        if len(lines) > 2:
+            warnings.append(f"Header '{h.get('headline','').replace(chr(10),' / ')}' has {len(lines)} lines (recommended <=2)")
+    cta = tl.get("cta") or {}
+    if cta.get("title"):
+        tlines = [ln for ln in cta["title"].split("\n") if ln.strip()]
+        if len(tlines) > 2:
+            warnings.append(f"CTA title has {len(tlines)} lines (recommended <=2)")
+
+    seen_3 = {}
+    for b in tl.get("blocks", []):
+        if b.get("type") == "vo":
+            words = re.findall(r"[a-z0-9]+", (b.get("tts_text") or "").lower())
+            for i in range(max(0, len(words) - 2)):
+                tri = " ".join(words[i : i + 3])
+                prev = seen_3.get(tri)
+                if prev and prev != b.get("id"):
+                    warnings.append(f"Duplicate 3-word VO phrase '{tri}' in blocks '{prev}' & '{b.get('id')}'")
+                else:
+                    seen_3[tri] = b.get("id")
+
+    print("=== [PREFLIGHT VALIDATE] ===", flush=True)
+    for w in warnings:
+        print(f"  [WARN] {w}", flush=True)
+    if errors:
+        for e in errors:
+            print(f"  [ERROR] {e}", file=sys.stderr, flush=True)
+        raise SystemExit(f"Preflight failed with {len(errors)} error(s).")
+    print(f"  OK ({len(warnings)} warning(s), 0 error(s))", flush=True)
 
 
 def run_step(label: str, cmd: list):
@@ -109,22 +171,44 @@ def verify_output(mp4_path: str, ov_dir: str, brand: dict, verify_sheet_path: st
     fpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fonts", "SpaceGrotesk-Bold.ttf")
     font = ImageFont.truetype(fpath, 15) if os.path.isfile(fpath) else ImageFont.load_default()
     step = f_dur / 12.0
+    ys, us, vs, sats = [], [], [], []
     for i in range(12):
         t = min(max(0.25, (i + 0.5) * step), max(0.25, f_dur - 0.35))
         jpg = os.path.join(tmp_vf, f"vf_{i:02d}.jpg")
         subprocess.run(["ffmpeg", "-y", "-ss", f"{t:.2f}", "-i", mp4_path, "-frames:v", "1", "-q:v", "2", jpg], check=True, capture_output=True)
         im = Image.open(jpg).convert("RGB")
+        # Sample frame color uniformity in BT.709 TV range (center crop 60% avoids CTA edge bias)
+        arr = np.asarray(im, dtype=np.float32)
+        h_a, w_a = arr.shape[:2]
+        roi = arr[int(h_a * 0.20) : int(h_a * 0.78), int(w_a * 0.10) : int(w_a * 0.90)]
+        r_c, g_c, b_c = roi[:, :, 0], roi[:, :, 1], roi[:, :, 2]
+        y_c = 16.0 + (219.0 / 255.0) * (0.2126 * r_c + 0.7152 * g_c + 0.0722 * b_c)
+        u_c = 128.0 + (224.0 / 255.0) * (-0.1146 * r_c - 0.3854 * g_c + 0.5000 * b_c)
+        v_c = 128.0 + (224.0 / 255.0) * (0.5000 * r_c - 0.4542 * g_c - 0.0458 * b_c)
+        s_c = np.sqrt((u_c - 128.0) ** 2 + (v_c - 128.0) ** 2)
+        ys.append(float(np.mean(y_c)))
+        us.append(float(np.mean(u_c)))
+        vs.append(float(np.mean(v_c)))
+        sats.append(float(np.mean(s_c)))
         im.thumbnail((cw - 10, ch - 36), Image.Resampling.LANCZOS)
         r_i, c_i = divmod(i, cols)
         sheet.paste(im, (c_i * cw + (cw - im.width) // 2, r_i * ch + 4))
-        draw.text((c_i * cw + 10, r_i * ch + ch - 28), f"t={t:5.2f}s", fill=(250, 204, 21), font=font)
+        draw.text((c_i * cw + 10, r_i * ch + ch - 28), f"t={t:5.2f}s Y={ys[-1]:.0f}", fill=(250, 204, 21), font=font)
     sheet.save(verify_sheet_path, quality=90)
+    print(
+        f"  COLOR UNIFORMITY (12f BT.709): "
+        f"Y={np.mean(ys):.1f}+/-{np.std(ys):.1f} ({min(ys):.0f}..{max(ys):.0f}) | "
+        f"U={np.mean(us):.1f}+/-{np.std(us):.1f} | "
+        f"V={np.mean(vs):.1f}+/-{np.std(vs):.1f} | "
+        f"SAT={np.mean(sats):.1f}+/-{np.std(sats):.1f}"
+    )
     print(f"  VERIFY SHEET: {verify_sheet_path}")
 
     ok = faststart and abs(v_dur - a_dur) <= 0.03 and top_bad == 0 and bot_bad == 0
     print(f"  VERDICT: {'PASS' if ok else 'CHECK_WARNINGS'}")
     if not ok:
         print("  [WARN] One or more verification checks reported warnings above.", file=sys.stderr)
+    return ok
 
 
 def main():
@@ -153,6 +237,7 @@ def main():
     ap.add_argument("--hwaccel", choices=["auto", "nvenc", "qsv", "amf", "cpu"], default="auto")
     ap.add_argument("--cpu-final", action="store_true")
     ap.add_argument("--skip-existing", action="store_true")
+    ap.add_argument("--clean-work", action="store_true", help="Delete intermediate segments/chunks after PASS")
     ap.add_argument("--verify-sheet", default=None)
     args = ap.parse_args()
 
@@ -176,6 +261,9 @@ def main():
             else:
                 raise SystemExit("Provide --clips-meta, --local-dir, or --folder-id")
             run_step("1. CURATE", cmd)
+
+    # 1b. Fast preflight validation (0.1s)
+    preflight_validate(args.timeline, clips_meta)
 
     # 2. BGM audio
     bgm_path = args.bgm or os.path.join(args.work_dir, "bgm.wav")
@@ -231,7 +319,13 @@ def main():
 
     # 7. Automated verification + 12-frame contact sheet
     sheet_path = args.verify_sheet or os.path.join(args.work_dir, "verify_sheet.jpg")
-    verify_output(args.out, ov_dir, brand, sheet_path)
+    ok = verify_output(args.out, ov_dir, brand, sheet_path)
+    if args.clean_work and ok:
+        for sub in ("segments", "chunks"):
+            p = os.path.join(ov_dir, "xfade_work", sub)
+            if os.path.isdir(p):
+                shutil.rmtree(p, ignore_errors=True)
+                print(f"  [clean-work] removed {p}", flush=True)
     print(f"\nALL DONE in {time.time() - t_all:.2f}s -> {args.out}")
 
 

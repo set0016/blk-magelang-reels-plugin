@@ -2,12 +2,57 @@
 """Download background music from YouTube via yt-dlp (with Drive/local fallback) and trim to peak window."""
 import argparse
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
 import sys
 import numpy as np
 from scipy.io import wavfile
+from scipy.signal import butter, sosfiltfilt
+
+
+def estimate_bpm(wav_path: str, lo_bpm: float = 75.0, hi_bpm: float = 160.0) -> int:
+    """Estimate musical tempo (BPM) via onset-strength autocorrelation (clamped 75-160 BPM)."""
+    try:
+        sr, data = wavfile.read(wav_path)
+        mono = data.mean(axis=1).astype(np.float32) if data.ndim > 1 else data.astype(np.float32)
+        if mono.size < sr * 4:
+            return 112
+        # Limit to first 60s for speed
+        mono = mono[: sr * 60]
+        peak = float(np.max(np.abs(mono)))
+        if peak < 1e-6:
+            return 112
+        mono /= peak
+        # High-pass to emphasize percussion/transients
+        sos = butter(2, 120.0 / (sr * 0.5), btype="highpass", output="sos")
+        hp = sosfiltfilt(sos, mono)
+        hop = max(1, sr // 100)  # 100 Hz envelope
+        n_frames = len(hp) // hop
+        env = np.sqrt(np.mean(hp[: n_frames * hop].reshape(n_frames, hop) ** 2, axis=1))
+        onset = np.maximum(0.0, np.diff(env))
+        if onset.size < 200:
+            return 112
+        onset -= float(np.mean(onset))
+        # Autocorrelation via FFT
+        n_fft = 1 << int(np.ceil(np.log2(len(onset) * 2)))
+        spec = np.fft.rfft(onset, n=n_fft)
+        ac = np.fft.irfft(spec * np.conj(spec), n=n_fft)[: len(onset)]
+        fps_env = sr / float(hop)
+        min_lag = int(round(fps_env * 60.0 / hi_bpm))
+        max_lag = min(len(ac) - 1, int(round(fps_env * 60.0 / lo_bpm)))
+        if max_lag <= min_lag:
+            return 112
+        best_lag = min_lag + int(np.argmax(ac[min_lag : max_lag + 1]))
+        bpm = fps_env * 60.0 / float(best_lag)
+        while bpm < lo_bpm:
+            bpm *= 2.0
+        while bpm > hi_bpm:
+            bpm *= 0.5
+        return int(round(bpm))
+    except Exception:
+        return 112
 
 
 def find_best_energy_start(wav_path: str, target_dur: float) -> float:
@@ -130,7 +175,17 @@ def main():
             "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", args.out
         ]
     subprocess.run(cmd_trim, check=True, capture_output=True)
-    print(f"SUCCESS! Saved trimmed 48kHz stereo BGM -> {args.out}")
+    bpm = estimate_bpm(args.out)
+    meta_out = os.path.splitext(args.out)[0] + ".meta.json"
+    with open(meta_out, "w", encoding="utf-8") as mf:
+        json.dump({
+            "source_dur": round(full_dur, 3),
+            "start_sec": round(start_sec, 3),
+            "duration": round(args.duration, 3),
+            "bpm": bpm,
+            "out": os.path.abspath(args.out),
+        }, mf, indent=2)
+    print(f"SUCCESS! Saved trimmed 48kHz stereo BGM -> {args.out} (estimated BPM={bpm}, meta={meta_out})")
 
 
 if __name__ == "__main__":

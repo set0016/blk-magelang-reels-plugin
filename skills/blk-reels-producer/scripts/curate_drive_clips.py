@@ -352,7 +352,7 @@ def main():
                     im2 = ImageOps.exif_transpose(im)
                     exif = im.getexif()
                     dt = str(exif.get(36867) or exif.get(306) or "")
-                    photo_meta[f"img_{i:02d}"] = {
+                    entry = {
                         "file": p,
                         "original_name": fn,
                         "w": im2.width,
@@ -360,7 +360,11 @@ def main():
                         "dur": args.photo_dur,
                         "orient": "PORTRAIT" if im2.height >= im2.width else "LANDSCAPE",
                         "dt": dt,
+                        "is_image": True,
                     }
+                    pid = f"img_{i:02d}"
+                    photo_meta[pid] = entry
+                    meta[pid] = entry
             except Exception as e:
                 print(f"WARN photo {fn}: {e}")
 
