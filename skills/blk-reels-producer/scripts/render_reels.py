@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.9.0.
+"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.10.0.
 
 Key upgrades:
+- Smart Editorial Transition Choreographer across 30+ curated FFmpeg xfade transitions
+  (smooth*, cover*, reveal*, zoomin, hblur, *wind, diag*, vertopen/horzopen, slide*,
+  fadefast, fadewhite, fadeblack, plus straight "cut"), enforcing zero back-to-back family
+  repeats and auto-diversifying legacy monotonous slide/wipe-only timelines (--strict-transitions opt-out)
 - Zero "jedut-jedut" (beat-pump/zoom-kick completely removed from video clips)
 - Authentic cinematic motion modes: FPS-aware slowmo (0.62x @ >=48fps / 0.80x @ <48fps),
   fast/speedup (1.40x), static, smooth push-in (in), smooth pull-out (out), plus custom
@@ -50,6 +54,172 @@ DEFAULT_CINEMATIC_GRADE = {
     "unsharp": "3:3:0.32:3:3:0.0",
     "vignette": "PI/8.0",
 }
+
+
+DEFAULT_TRANSITION_POOLS = {
+    "vo_flow": [
+        "smoothleft", "coverup", "hblur", "revealright",
+        "smoothright", "zoomin", "coverleft", "fadefast",
+        "revealup", "smoothup", "coverdown", "revealleft",
+        "slideleft", "smoothdown",
+    ],
+    "break_enter": [
+        "zoomin", "fadewhite", "hlwind", "slideup",
+        "vertopen", "hblur", "hrwind", "diagtl",
+    ],
+    "break_flow": [
+        "hblur", "zoomin", "hlwind", "smoothup",
+        "coverleft", "hrwind", "revealup", "diagtr",
+        "vuwind", "smoothdown", "coverright", "fadefast",
+        "vdwind", "diagbl", "horzopen", "slideright",
+    ],
+    "section_change": [
+        "fadeblack", "vertopen", "coverup", "smoothdown",
+        "horzopen", "revealdown", "zoomin", "diagbr",
+    ],
+}
+
+DEFAULT_TRANSITION_DURS_60 = {
+    "fadewhite": 0.15,
+    "fadeblack": 0.25,
+    "fadefast": 0.2167,
+    "smooth": 0.2167,
+    "diag": 0.2167,
+    "open": 0.2167,
+    "default": 0.1833,
+}
+
+LEGACY_MONOTONOUS_TRANSITIONS = {"slideleft", "slideright", "wipeleft", "wiperight"}
+
+
+def transition_family(tr: str) -> str:
+    t = str(tr or "").strip().lower()
+    if t in ("cut", "none", ""):
+        return "cut"
+    if t.startswith("slide"):
+        return "slide"
+    if t.startswith("wipe"):
+        return "wipe"
+    if t.startswith("smooth"):
+        return "smooth"
+    if t.startswith("cover"):
+        return "cover"
+    if t.startswith("reveal"):
+        return "reveal"
+    if t.endswith("wind"):
+        return "wind"
+    if t.startswith("diag"):
+        return "diag"
+    if t in ("vertopen", "vertclose", "horzopen", "horzclose"):
+        return "open"
+    if t.startswith("fade"):
+        return "fade"
+    if t == "hblur":
+        return "blur"
+    if t == "zoomin":
+        return "zoom"
+    return t
+
+
+def recommended_trans_dur(tr: str, fps: int, dur_cfg: dict = None) -> float:
+    t = str(tr or "").strip().lower()
+    if t in ("cut", "none", ""):
+        return 0.0
+    cfg = dict(DEFAULT_TRANSITION_DURS_60)
+    if dur_cfg:
+        cfg.update(dur_cfg)
+    if t in cfg:
+        d = float(cfg[t])
+    else:
+        fam = transition_family(t)
+        d = float(cfg.get(fam, cfg.get("default", 0.1833)))
+    return round(max(1.0, round(d * fps)) / float(fps), 4)
+
+
+def choreograph_transitions(raw_clips: list, anim_cfg: dict, fps: int, strict: bool = False):
+    """Assign varied, context-aware editorial transitions with zero back-to-back family repeats."""
+    if len(raw_clips) <= 1:
+        return
+    pools = anim_cfg.get("transition_pools") or DEFAULT_TRANSITION_POOLS
+    dur_cfg = anim_cfg.get("transition_durations_60fps") or DEFAULT_TRANSITION_DURS_60
+
+    explicit_list = [
+        str(rc.get("transition") or "auto").strip().lower()
+        for rc in raw_clips[:-1]
+    ]
+    non_auto = [t for t in explicit_list if t != "auto"]
+    is_monotonous_legacy = (
+        (not strict)
+        and len(raw_clips) >= 6
+        and len(non_auto) == len(explicit_list)
+        and set(non_auto).issubset(LEGACY_MONOTONOUS_TRANSITIONS)
+        and len(set(non_auto)) <= 4
+    )
+    if is_monotonous_legacy:
+        print(
+            f"[transitions] Detected monotonous transition set ({sorted(set(non_auto))}); "
+            f"auto-diversifying across curated editorial pools (pass --strict-transitions to disable).",
+            flush=True,
+        )
+
+    cursors = {k: 0 for k in pools}
+    recent_tr = []
+    prev_fam = ""
+
+    for i in range(len(raw_clips) - 1):
+        cur = raw_clips[i]
+        nxt = raw_clips[i + 1]
+        cur_tr = str(cur.get("transition") or "auto").strip().lower()
+        need_auto = (cur_tr == "auto") or is_monotonous_legacy
+
+        if not need_auto:
+            chosen = cur_tr
+            if chosen in ("cut", "none"):
+                cur["trans_dur"] = 0.0
+            elif not cur.get("trans_dur_explicit"):
+                cur["trans_dur"] = recommended_trans_dur(chosen, fps, dur_cfg)
+        else:
+            if (not cur["is_break"]) and nxt["is_break"]:
+                pool_name = "break_enter"
+            elif cur["block_id"] != nxt["block_id"] and (cur["theme"] != nxt["theme"] or nxt["block_id"] == "cta"):
+                pool_name = "section_change"
+            elif cur["is_break"]:
+                pool_name = "break_flow"
+            else:
+                pool_name = "vo_flow"
+
+            pool = pools.get(pool_name) or DEFAULT_TRANSITION_POOLS["vo_flow"]
+            start_idx = cursors.get(pool_name, 0)
+            chosen = None
+            chosen_offset = 0
+            # Prefer transitions not in the last 5 used AND different visual family from previous
+            for pass_level in (0, 1, 2):
+                for off in range(len(pool)):
+                    cand = pool[(start_idx + off) % len(pool)]
+                    cfam = transition_family(cand)
+                    if pass_level == 0 and (cand in recent_tr[-5:] or cfam == prev_fam):
+                        continue
+                    if pass_level == 1 and (cand in recent_tr[-2:] or cfam == prev_fam):
+                        continue
+                    chosen = cand
+                    chosen_offset = off + 1
+                    break
+                if chosen is not None:
+                    break
+            cursors[pool_name] = (start_idx + chosen_offset) % len(pool)
+            cur["transition"] = chosen
+            cur["trans_dur"] = recommended_trans_dur(chosen, fps, dur_cfg)
+
+        recent_tr.append(chosen)
+        prev_fam = transition_family(chosen)
+
+    used = [rc["transition"] for rc in raw_clips[:-1]]
+    fams = {transition_family(t) for t in used}
+    print(
+        f"[transitions] {len(used)} transitions | {len(set(used))} unique | {len(fams)} families: "
+        + ", ".join(used),
+        flush=True,
+    )
 
 
 def clamp(v: float, lo: float, hi: float) -> float:
@@ -548,6 +718,7 @@ def main():
     ap.add_argument("--rgb-grade", action="store_true", help="Use legacy slower RGB curves+colorbalance instead of fast native YUV LUT")
     ap.add_argument("--no-cinematic-grade", action="store_true")
     ap.add_argument("--no-auto-normalize", action="store_true")
+    ap.add_argument("--strict-transitions", action="store_true", help="Keep explicit timeline transitions even if monotonous")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--out", required=True)
     ap.add_argument("--upload-folder-id", default=None)
@@ -603,6 +774,8 @@ def main():
             frame_y = int(it.get("frame_y", 860))
             default_fh = min(860, max(440, int((frame_y - 220) * 1.9))) if frame_y < 700 else 860
             raw_clips.append({
+                "block_id": grp["block_id"],
+                "theme": blk.get("theme", ""),
                 "cid": it["clip_id"],
                 "extra_clip_ids": list(it.get("extra_clip_ids", [])),
                 "collage_max_y": int(it.get("collage_max_y", 1920)),
@@ -616,8 +789,9 @@ def main():
                 "t_end": t_next,
                 "motion": it.get("motion", ("slowmo" if k % 2 == 0 else "fast") if is_break else ("in" if len(raw_clips) % 2 == 0 else "out")),
                 "speed": it.get("speed", None),
-                "transition": it.get("transition", "slideleft"),
+                "transition": it.get("transition", "auto"),
                 "trans_dur": float(it.get("trans_dur", default_trans_dur)),
+                "trans_dur_explicit": ("trans_dur" in it),
                 "is_break": is_break,
             })
             cur_t = t_next
@@ -626,6 +800,8 @@ def main():
     for i in range(len(raw_clips) - 1):
         raw_clips[i]["t_end"] = raw_clips[i + 1]["t_start"]
     raw_clips[-1]["t_end"] = total_dur
+
+    choreograph_transitions(raw_clips, brand.get("animation", {}), fps, strict=args.strict_transitions)
 
     def resolve_path(cid: str) -> tuple:
         info = meta[cid]
@@ -639,11 +815,15 @@ def main():
         has_next = (i < len(raw_clips) - 1)
         if has_next:
             next_slot = raw_clips[i + 1]["t_end"] - raw_clips[i + 1]["t_start"]
-            d_raw = rc["trans_dur"]
-            if fps == 60 and rc["transition"] in ("slideleft", "slideright", "wipeleft", "wiperight", "slideup", "slidedown"):
-                d_raw = max(10.0 / fps, min(12.0 / fps, d_raw))
-            d_i = min(d_raw, slot_dur * 0.40, next_slot * 0.40)
-            d_i = round(round(d_i * fps) / fps, 4)
+            tr_name = str(rc["transition"] or "").strip().lower()
+            if tr_name in ("cut", "none", ""):
+                d_i = 0.0
+            else:
+                d_raw = rc["trans_dur"]
+                if fps == 60 and tr_name in ("slideleft", "slideright", "wipeleft", "wiperight", "slideup", "slidedown"):
+                    d_raw = max(10.0 / fps, min(12.0 / fps, d_raw))
+                d_i = min(d_raw, slot_dur * 0.40, next_slot * 0.40)
+                d_i = round(round(d_i * fps) / fps, 4)
         else:
             d_i = 0.0
 
@@ -903,11 +1083,15 @@ def main():
             c_dur = segments[0]["gross_dur"]
             for i in range(len(done) - 1):
                 d_i = segments[i]["trans_dur"]
-                tr_type = segments[i]["transition"]
-                offset = max(0.0, c_dur - d_i)
+                tr_type = str(segments[i]["transition"] or "").strip().lower()
                 next_lbl = f"[xf{i}]"
-                f_fc.append(f"{c_lbl}[s{i + 1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
-                c_dur = offset + segments[i + 1]["gross_dur"]
+                if d_i <= 0.0001 or tr_type in ("cut", "none", ""):
+                    f_fc.append(f"{c_lbl}[s{i + 1}]concat=n=2:v=1:a=0{next_lbl}")
+                    c_dur = c_dur + segments[i + 1]["gross_dur"]
+                else:
+                    offset = max(0.0, c_dur - d_i)
+                    f_fc.append(f"{c_lbl}[s{i + 1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
+                    c_dur = offset + segments[i + 1]["gross_dur"]
                 c_lbl = next_lbl
         else:
             for ci, info in enumerate(chunk_infos):
@@ -921,11 +1105,15 @@ def main():
             c_dur = chunk_infos[0]["dur"]
             for ci in range(len(chunk_infos) - 1):
                 d_i = chunk_infos[ci]["trans_dur"]
-                tr_type = chunk_infos[ci]["transition"]
-                offset = max(0.0, c_dur - d_i)
+                tr_type = str(chunk_infos[ci]["transition"] or "").strip().lower()
                 next_lbl = f"[cxf{ci}]"
-                f_fc.append(f"{c_lbl}[c{ci+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
-                c_dur = offset + chunk_infos[ci + 1]["dur"]
+                if d_i <= 0.0001 or tr_type in ("cut", "none", ""):
+                    f_fc.append(f"{c_lbl}[c{ci+1}]concat=n=2:v=1:a=0{next_lbl}")
+                    c_dur = c_dur + chunk_infos[ci + 1]["dur"]
+                else:
+                    offset = max(0.0, c_dur - d_i)
+                    f_fc.append(f"{c_lbl}[c{ci+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
+                    c_dur = offset + chunk_infos[ci + 1]["dur"]
                 c_lbl = next_lbl
 
         fo_st = max(0.0, total_dur - 0.50)
@@ -978,11 +1166,15 @@ def main():
                     c_cum = ch[0]["gross_dur"]
                     for local_i in range(len(ch) - 1):
                         d_i = ch[local_i]["trans_dur"]
-                        tr_type = ch[local_i]["transition"]
-                        offset = max(0.0, c_cum - d_i)
+                        tr_type = str(ch[local_i]["transition"] or "").strip().lower()
                         c_next = f"[xf{local_i}]"
-                        c_fc.append(f"{c_cur}[s{local_i+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{c_next}")
-                        c_cum = offset + ch[local_i + 1]["gross_dur"]
+                        if d_i <= 0.0001 or tr_type in ("cut", "none", ""):
+                            c_fc.append(f"{c_cur}[s{local_i+1}]concat=n=2:v=1:a=0{c_next}")
+                            c_cum = c_cum + ch[local_i + 1]["gross_dur"]
+                        else:
+                            offset = max(0.0, c_cum - d_i)
+                            c_fc.append(f"{c_cur}[s{local_i+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{c_next}")
+                            c_cum = offset + ch[local_i + 1]["gross_dur"]
                         c_cur = c_next
                     return [
                         "ffmpeg", "-y", *c_inputs,
@@ -1020,10 +1212,14 @@ def main():
         c_cum_b = chunk_infos[0]["dur"]
         for ci in range(len(chunk_infos) - 1):
             d_i = chunk_infos[ci]["trans_dur"]
-            tr_type = chunk_infos[ci]["transition"]
-            offset = max(0.0, c_cum_b - d_i)
-            print(f"  Boundary xfade {ci}->{ci+1}: {tr_type} dur={d_i:.4f}s @ offset={offset:.3f}s", flush=True)
-            c_cum_b = offset + chunk_infos[ci + 1]["dur"]
+            tr_type = str(chunk_infos[ci]["transition"] or "").strip().lower()
+            if d_i <= 0.0001 or tr_type in ("cut", "none", ""):
+                print(f"  Boundary cut {ci}->{ci+1} @ {c_cum_b:.3f}s", flush=True)
+                c_cum_b += chunk_infos[ci + 1]["dur"]
+            else:
+                offset = max(0.0, c_cum_b - d_i)
+                print(f"  Boundary xfade {ci}->{ci+1}: {tr_type} dur={d_i:.4f}s @ offset={offset:.3f}s", flush=True)
+                c_cum_b = offset + chunk_infos[ci + 1]["dur"]
 
     def make_final_cmd(with_hw_dec: bool, with_cuda_ov: bool):
         f_inputs, fc_s, aud_i, c_dur = build_final_graph(with_hw_dec, with_cuda_ov)

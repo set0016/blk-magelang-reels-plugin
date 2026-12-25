@@ -197,7 +197,49 @@
     "slowmo_speed_30fps": 0.80,
     "fast_speed": 1.40,
     "transition_frames_60fps": [10, 12],
-    "transitions": ["slideleft", "slideright", "wipeleft", "wiperight"],
+    "transition_variety_min_unique": 6,
+    "transitions": [
+      "smoothleft", "smoothright", "smoothup", "smoothdown",
+      "coverleft", "coverright", "coverup", "coverdown",
+      "revealleft", "revealright", "revealup", "revealdown",
+      "zoomin", "hblur",
+      "hlwind", "hrwind", "vuwind", "vdwind",
+      "diagtl", "diagtr", "diagbl", "diagbr",
+      "vertopen", "horzopen",
+      "slideleft", "slideright", "slideup", "slidedown",
+      "fadefast", "fadewhite", "fadeblack"
+    ],
+    "transition_pools": {
+      "vo_flow": [
+        "smoothleft", "coverup", "hblur", "revealright",
+        "smoothright", "zoomin", "coverleft", "fadefast",
+        "revealup", "smoothup", "coverdown", "revealleft",
+        "slideleft", "smoothdown"
+      ],
+      "break_enter": [
+        "zoomin", "fadewhite", "hlwind", "slideup",
+        "vertopen", "hblur", "hrwind", "diagtl"
+      ],
+      "break_flow": [
+        "hblur", "zoomin", "hlwind", "smoothup",
+        "coverleft", "hrwind", "revealup", "diagtr",
+        "vuwind", "smoothdown", "coverright", "fadefast",
+        "vdwind", "diagbl", "horzopen", "slideright"
+      ],
+      "section_change": [
+        "fadeblack", "vertopen", "coverup", "smoothdown",
+        "horzopen", "revealdown", "zoomin", "diagbr"
+      ]
+    },
+    "transition_durations_60fps": {
+      "fadewhite": 0.15,
+      "fadeblack": 0.25,
+      "fadefast": 0.2167,
+      "smooth": 0.2167,
+      "diag": 0.2167,
+      "open": 0.2167,
+      "default": 0.1833
+    },
     "theme_alternate_sec": [3, 5]
   },
   "voiceover": {

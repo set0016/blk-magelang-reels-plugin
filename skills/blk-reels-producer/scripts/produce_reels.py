@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-command end-to-end BLK Kabupaten Magelang Reels orchestrator + auto-verifier (v1.7.0).
+"""Single-command end-to-end BLK Kabupaten Magelang Reels orchestrator + auto-verifier (v1.10.0).
 
 Runs: Preflight validator -> BGM fetch (+BPM meta) -> 3-RPM-safe VO -> dynamic audio mix
       -> parallel overlays -> CUDA-decode + GPU-encode 60 fps render
@@ -68,6 +68,19 @@ def preflight_validate(timeline_path: str, clips_meta_path: str):
                     warnings.append(f"Duplicate 3-word VO phrase '{tri}' in blocks '{prev}' & '{b.get('id')}'")
                 else:
                     seen_3[tri] = b.get("id")
+
+    # Transition variety check
+    all_tr = [
+        str(it.get("transition", "auto")).strip().lower()
+        for grp in tl.get("clip_groups", [])
+        for it in grp.get("clips", [])
+    ]
+    explicit_tr = [t for t in all_tr[:-1] if t != "auto"]
+    if len(explicit_tr) >= 8 and len(explicit_tr) == len(all_tr[:-1]) and len(set(explicit_tr)) <= 4:
+        warnings.append(
+            f"Only {len(set(explicit_tr))} unique transition(s) in {len(explicit_tr)} cuts "
+            f"({sorted(set(explicit_tr))}); render_reels.py will auto-diversify unless --strict-transitions is passed"
+        )
 
     print("=== [PREFLIGHT VALIDATE] ===", flush=True)
     for w in warnings:

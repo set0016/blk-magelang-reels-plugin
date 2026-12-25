@@ -2,7 +2,10 @@
 
 Plugin resmi Antigravity untuk memproduksi video **Instagram Reels & TikTok (9:16, `1080×1920`, `60 fps` final / `30 fps` draft)** **BLK Kabupaten Magelang (`@blkmagelang`)** menggunakan **BLK Magelang Reels Design System** (`Electric Cobalt` & `Cloud Mist`).
 
-## Fitur Utama (v1.9.0)
+## Fitur Utama (v1.10.0)
+- **Smart Editorial Transition Choreographer (31 Transisi `xfade` + Hard-Cut):**
+  - Default `"transition": "auto"` otomatis memilih beragam transisi modern sesuai konteks (`vo_flow`, `break_enter`, `break_flow`, `section_change`): `smooth*`, `cover*`, `reveal*`, `zoomin`, `hblur`, `*wind`, `diag*`, `vertopen`/`horzopen`, `slide*`, `fadefast`, `fadewhite`, `fadeblack`, plus `"cut"` (`concat`).
+  - Menjamin **nol pengulangan *family* berurutan** dan otomatis mendiversifikasi `timeline.json` lama yang hanya memakai `slideleft/slideright/wipeleft/wiperight` (gunakan `--strict-transitions` bila ingin memaksa transisi persis tertulis).
 - **Gerak Sinematik Bebas *Jedut-Jedut* (`slowmo`, `fast`, `static`, & Custom `speed`):**
   - Efek *beat-pump/zoom-kick* pada video selama `music_break` **dihapus total** (`video_beat_pump: false`).
   - Diganti gerak sinematik halus berbasis *speed ramp*: **`slowmo`** otomatis FPS-aware (`0.62x` untuk footage `>=48fps`, `0.80x` untuk `30fps`), **`fast`** (`1.40x`), **`static`** (diam bersih), `in`/`out` lembut (`3–3.8%`), serta dukungan `"speed"` manual (`0.50x–2.00x`) yang otomatis di-*clamp* ke durasi sumber (alias lama `break_in`/`break_pulse` otomatis dipetakan ke `slowmo`/`fast`).

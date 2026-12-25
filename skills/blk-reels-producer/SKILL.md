@@ -35,7 +35,7 @@ Place `PlusJakartaSans-ExtraBold.ttf`, `PlusJakartaSans-Bold.ttf`, and `SpaceGro
 
 Read [references/design-system.md](./references/design-system.md) for the mandatory visual specification, [references/humas-diy-playbook.md](./references/humas-diy-playbook.md) for copywriting/hook formulas, and [references/capcut-transitions.md](./references/capcut-transitions.md) for fast `slide`/`wipe` transition choreography before designing `timeline.json`.
 
-### Quick 1-Command Production (`produce_reels.py`, `v1.9.0`)
+### Quick 1-Command Production (`produce_reels.py`, `v1.10.0`)
 After authoring `timeline.json`, run the entire pipeline + preflight validator + automated verification (`ffprobe`, `+faststart`, `ebur128`, safe-zone pixel audit, cross-frame BT.709 color uniformity std-dev, and 12-frame `verify_sheet.jpg`) in one command (add `--clean-work` to remove intermediate `segments`/`chunks` after `PASS`):
 ```bash
 python scripts/produce_reels.py --timeline ./blk_work/timeline.json --clips-meta ./blk_work/clips/meta.json --bgm ./blk_work/bgm.wav --work-dir ./blk_work --target-dur 60 --vocal-bgm --transition-sfx --fps 60 --hwaccel auto --out ./Reels_BLK_Magelang.mp4
@@ -73,7 +73,7 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
 4. **Mode:** `"mode": "documentary"` (default untuk footage asli — **tanpa overlay biru/putih transparan (`edge_scrim: false`)**, hanya *pill*, *compact dark backdrop chip* di belakang setiap tulisan, **caption seragam** `#0F172A @ 85%` + `#FFFFFF`/`#FACC15` dari awal sampai akhir, serta **filter sinematik + auto-normalisasi multi-kamera** agar seragam di semua HP/kamera) atau `"mode": "motion"` (full 3-zone radial gradient + subtle grain + halo/arch).
 5. **Modular VO with Breathing Gaps:** Split narration into **4–5 short punchy VO blocks** (`type: "vo"`) interleaved with **3–4 NO-VO breaks** (`type: "music_break"`, `3.0s – 6.5s` each).
 6. **Written-out Indonesian numbers/dates for TTS:** Write dates as Indonesian words in `tts_text`.
-7. **Fast `slide`/`wipe` Transitions:** Assign snappy `slideleft`, `slideright`, `wipeleft`, or `wiperight` transitions (`trans_dur: 0.17s–0.20s`, i.e., **10–12 frames at 60 fps**). Avoid slow crossfades.
+7. **Varied Editorial Transitions (`"auto"` / 31 curated `xfade` + `"cut"`):** Set `"transition": "auto"` (or pick diverse transitions from `references/capcut-transitions.md` such as `smooth*`, `cover*`, `reveal*`, `zoomin`, `hblur`, `*wind`, `diag*`, `vertopen`/`horzopen`, `fadewhite`, `fadeblack`). Never repeat only `slideleft`/`slideright`/`wipeleft`/`wiperight` — `render_reels.py` auto-diversifies monotonous sets unless `--strict-transitions` is passed.
 
 ### Step 4: Generate 3-RPM-Safe Modular VO & Dynamic Keyframe Audio Mix
 1. Generate segmented Indonesian female news-anchor voiceover with persistent **3-RPM sliding-window rate gate**, SHA-256 disk cache, auto-chunking (`<=220` words/call), smart RPM-vs-RPD 429 handling (`gemini-3.8-flash-tts` → `gemini-3.8-flash-lite-tts` → free local `edge-tts` `id-ID-GadisNeural` fallback), retryable `gemini-transcribe-1` word timestamps, and exact `--target-dur` calibration (`--brand` defaults automatically to bundled `resources/brand.json`):

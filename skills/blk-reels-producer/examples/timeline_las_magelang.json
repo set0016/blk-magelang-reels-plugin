@@ -119,56 +119,56 @@
     {
       "block_id": "hook",
       "clips": [
-        {"clip_id": "clip_19", "src_ss": 1.2, "weight": 1.0, "motion": "in", "transition": "slideleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_02", "src_ss": 1.5, "weight": 1.0, "motion": "out", "transition": "wipeleft", "trans_dur": 0.1833}
+        {"clip_id": "clip_19", "src_ss": 1.2, "weight": 1.0, "motion": "in", "transition": "smoothleft"},
+        {"clip_id": "clip_02", "src_ss": 1.5, "weight": 1.0, "motion": "out", "transition": "zoomin"}
       ]
     },
     {
       "block_id": "brk_intro",
       "clips": [
-        {"clip_id": "clip_30", "src_ss": 3.0, "weight": 1.0, "motion": "slowmo", "transition": "slideright", "trans_dur": 0.1833},
-        {"clip_id": "clip_09", "src_ss": 1.2, "weight": 1.0, "motion": "slowmo", "transition": "slideleft", "trans_dur": 0.1833}
+        {"clip_id": "clip_30", "src_ss": 3.0, "weight": 1.0, "motion": "slowmo", "transition": "hblur"},
+        {"clip_id": "clip_09", "src_ss": 1.2, "weight": 1.0, "motion": "slowmo", "transition": "coverup"}
       ]
     },
     {
       "block_id": "info_disiplin",
       "clips": [
-        {"clip_id": "clip_06", "src_ss": 2.5, "weight": 1.2, "motion": "in", "transition": "wipeleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_00", "src_ss": 1.0, "weight": 1.2, "motion": "out", "transition": "wiperight", "trans_dur": 0.1833},
-        {"clip_id": "clip_16", "src_ss": 0.6, "weight": 1.0, "motion": "in", "transition": "slideleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_33", "src_ss": 1.5, "weight": 1.1, "motion": "out", "transition": "slideright", "trans_dur": 0.1833}
+        {"clip_id": "clip_06", "src_ss": 2.5, "weight": 1.2, "motion": "in", "transition": "revealright"},
+        {"clip_id": "clip_00", "src_ss": 1.0, "weight": 1.2, "motion": "out", "transition": "smoothup"},
+        {"clip_id": "clip_16", "src_ss": 0.6, "weight": 1.0, "motion": "in", "transition": "coverleft"},
+        {"clip_id": "clip_33", "src_ss": 1.5, "weight": 1.1, "motion": "out", "transition": "fadewhite"}
       ]
     },
     {
       "block_id": "brk_fabrikasi",
       "clips": [
-        {"clip_id": "clip_24", "src_ss": 7.5, "weight": 1.1, "motion": "slowmo", "transition": "wipeleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_17", "src_ss": 1.7, "weight": 0.9, "motion": "fast", "transition": "wiperight", "trans_dur": 0.1833},
-        {"clip_id": "clip_36", "src_ss": 1.0, "weight": 1.2, "motion": "slowmo", "transition": "slideleft", "trans_dur": 0.1833}
+        {"clip_id": "clip_24", "src_ss": 7.5, "weight": 1.1, "motion": "slowmo", "transition": "hlwind"},
+        {"clip_id": "clip_17", "src_ss": 1.7, "weight": 0.9, "motion": "fast", "transition": "diagtl"},
+        {"clip_id": "clip_36", "src_ss": 1.0, "weight": 1.2, "motion": "slowmo", "transition": "vertopen"}
       ]
     },
     {
       "block_id": "climax_intro",
       "clips": [
-        {"clip_id": "clip_11", "src_ss": 1.0, "weight": 1.0, "motion": "in", "transition": "wipeleft", "trans_dur": 0.20},
-        {"clip_id": "clip_20", "src_ss": 1.2, "weight": 1.3, "motion": "in", "transition": "slideright", "trans_dur": 0.1833}
+        {"clip_id": "clip_11", "src_ss": 1.0, "weight": 1.0, "motion": "in", "transition": "smoothright"},
+        {"clip_id": "clip_20", "src_ss": 1.2, "weight": 1.3, "motion": "in", "transition": "hrwind"}
       ]
     },
     {
       "block_id": "brk_climax",
       "clips": [
-        {"clip_id": "clip_10", "src_ss": 2.0, "weight": 1.0, "motion": "fast", "transition": "slideleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_12", "src_ss": 7.0, "weight": 1.0, "motion": "slowmo", "transition": "wipeleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_13", "src_ss": 2.0, "weight": 0.9, "motion": "fast", "transition": "slideright", "trans_dur": 0.1833},
-        {"clip_id": "clip_03", "src_ss": 2.0, "weight": 0.9, "motion": "slowmo", "transition": "wiperight", "trans_dur": 0.1833}
+        {"clip_id": "clip_10", "src_ss": 2.0, "weight": 1.0, "motion": "fast", "transition": "hblur"},
+        {"clip_id": "clip_12", "src_ss": 7.0, "weight": 1.0, "motion": "slowmo", "transition": "coverright"},
+        {"clip_id": "clip_13", "src_ss": 2.0, "weight": 0.9, "motion": "fast", "transition": "diagtr"},
+        {"clip_id": "clip_03", "src_ss": 2.0, "weight": 0.9, "motion": "slowmo", "transition": "horzopen"}
       ]
     },
     {
       "block_id": "eval",
       "clips": [
-        {"clip_id": "clip_14", "src_ss": 1.5, "weight": 1.1, "motion": "in", "transition": "slideleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_25", "src_ss": 4.5, "weight": 1.1, "motion": "out", "transition": "wipeleft", "trans_dur": 0.1833},
-        {"clip_id": "clip_39", "src_ss": 1.2, "weight": 1.0, "motion": "in", "transition": "slideright", "trans_dur": 0.1833}
+        {"clip_id": "clip_14", "src_ss": 1.5, "weight": 1.1, "motion": "in", "transition": "revealup"},
+        {"clip_id": "clip_25", "src_ss": 4.5, "weight": 1.1, "motion": "out", "transition": "fadefast"},
+        {"clip_id": "clip_39", "src_ss": 1.2, "weight": 1.0, "motion": "in", "transition": "fadeblack"}
       ]
     },
     {

@@ -12,12 +12,12 @@ Saat pengguna meminta pembuatan, penyuntingan, atau perencanaan konten Instagram
    - Ikuti spesifikasi lengkap di `skills/blk-reels-producer/references/design-system.md`.
    - **Anti-Latar Polos:** Gunakan **3-zone radial gradient** (`spotlight` → `midtone` → `vignette`) + *subtle noise/grain* (`0.03–0.05`). Seling-seling tema **Gelap (`Electric Cobalt`: `#3B82F6`/`#1D4ED8`/`#1E3A8A`) ↔ Terang (`Cloud Mist`: `#F8FAFC`/`#EEF2F6`/`#DCE4EE`)** tiap 3–5 detik untuk *pattern interrupt*, dengan aksen terkunci `#FACC15` (kuning) dan `#FF6B35` (coral orange). Tema opsional (`Petrol Klasik`, `Krem Klasik`) hanya dipakai bila diminta eksplisit.
    - **Tipografi & Headline Budget:** Display `Plus Jakarta Sans` (`800`/`700`, `-0.03em`, line-height `1.05`) dan Label/Eyebrow `Space Grotesk` (`700`, uppercase, `+0.08em`). Batasi headline **maksimal 2 baris (2–4 kata inti)** per scene; turunkan detail ke eyebrow/pill badge.
-   - **Safe Zone Ketat IG Reels (`1080×1920`, `v1.9.0`):**
+   - **Safe Zone Ketat IG Reels (`1080×1920`, `v1.10.0`):**
      - **Top Margin (`0–211px` / 11% atas):** WAJIB **kosong bersih**. **Judul statis (atas)** ditempatkan tepat di **`top: 11%` (`211px`), `left: 6%` (`65px`)** dengan ukuran ringkas (~15% lebih kecil: pill `24px`, headline `46px` maks 2 baris).
      - **Bottom Margin (`1632–1920px` / 15% bawah):** WAJIB **kosong bersih** dari teks/badge/footer default. **Subtitle dinamis (bawah)** ditempatkan di **`bottom: 15%` (`<=1632px`), rata tengah (`cx=540px`), `max-width: 78%` (`842px`)**, **maksimal 2 baris**, padding kotak tipis (`18×7px`), tanpa koma/titik ujung kalimat.
      - **Right UI Margin (`x > 961px`, khusus `y > 960px`):** hindari ujung teks/tombol agar tidak tertimpa ikon Like/Comment/Share/Save.
      - Wajib hormati toggle `showSafeZoneGuides` (default `true` saat preview, **wajib `false`** saat render final) dan `showFooterContact` (default `false`).
-   - **Mode Dokumentasi Kegiatan (`v1.9.0`):**
+   - **Mode Dokumentasi Kegiatan (`v1.10.0`):**
      - **DILARANG** memasang *overlay* / *scrim* biru atau putih transparan yang menutup layar video asli (`edge_scrim: false` by default). Biarkan video asli tampil bersih dan tajam.
      - **Kolase 2–3 Foto Landscape Layar Penuh:** untuk foto/video landscape (`16:9`), utamakan `"fit": "collage"` (`extra_clip_ids`) berisi **2–3 foto ditumpuk penuh** (`1080×633` untuk 3 foto, `1080×955` untuk 2 foto) dibanding satu foto kecil ber-bar blur kosong, dengan *head-safe crop* (`v_bias=0.30`).
      - **Filter Sinematik Seragam Anti-Blontang Multi-Kamera:** normalisasi rentang warna ke **BT.709 TV range** (`scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p`) sebelum `signalstats` dan `lutyuv`, konvergensi 6 metrik (`YLOW`, `YAVG`, `YHIGH`, `UAVG`, `VAVG`, `SATAVG`, *warm editorial tint* `U=-2.2, V=+2.4`), serta normalisasi individual tiap panel kolase.
@@ -33,7 +33,7 @@ Saat pengguna meminta pembuatan, penyuntingan, atau perencanaan konten Instagram
    - Utamakan pengambilan musik latar dari YouTube lewat `yt-dlp` (URL langsung atau pencarian `ytsearch1:`), dengan fallback aman ke file Drive/lokal bila YouTube membatasi IP VM cloud.
    - **DILARANG efek *jedut-jedut* / zoom-pump pada klip video** saat jeda musik (`video_beat_pump: false`). Gunakan gerak sinematik halus: **`slowmo`** (`0.62x` untuk footage `>=48fps`, `0.80x` untuk `30fps`), **`fast`** (`1.40x`), **`static`**, atau `in`/`out` lembut (`3–3.8%`), plus kontrol `"speed"` manual (`0.50x–2.00x`).
    - Gunakan animasi `Easing.out(Easing.exp)` dan tipografi kinetik tersinkronisasi kata (`#FACC15` di latar gelap, `#FF6B35` di latar terang). *Beat-pulse* tipis hanya boleh pada badge/tombol CTA di overlay, **bukan** pada zoom video.
-   - Gunakan **transisi cepat dan tegas (`10–12 frame` di `60 fps`, `~0.17–0.20 dtk`)** memakai `slide` (`slideleft`/`slideright`) atau `wipe` (`wipeleft`/`wiperight`) melalui `FFmpeg xfade`—hindari crossfade lambat.
+   - **Transisi Editorial Bervariasi (`v1.10.0`, Anti-Monotoni):** **DILARANG** hanya mengulang `slideleft`/`slideright`/`wipeleft`/`wiperight` sepanjang video. Gunakan `"transition": "auto"` agar *Smart Editorial Transition Choreographer* memilih otomatis dari **31 transisi terkurasi** (`smooth*`, `cover*`, `reveal*`, `zoomin`, `hblur`, `*wind`, `diag*`, `vertopen`/`horzopen`, `slide*`, `fadefast`, `fadewhite`, `fadeblack`, plus `"cut"`), tanpa pengulangan *family* berurutan.
 
 5. **Standar Ekspor & Verifikasi Wajib:**
    - Format final wajib: `MP4 (H.264 High 4.2)`, `1080×1920`, **`60 fps` final** (`30 fps` draft), warna **`bt709` SDR**, audio **`AAC 48 kHz stereo`**, flag **`+faststart`**, dengan **`showSafeZoneGuides: false`**.
