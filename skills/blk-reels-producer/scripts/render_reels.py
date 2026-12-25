@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Render 1080x1920 30fps bt709 Reels video with varied CapCut-style FFmpeg xfade transitions and overlays."""
+"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) with fast slide/wipe xfade transitions."""
 import argparse
 import concurrent.futures
 import json
 import os
 import subprocess
-
-FPS = 30
 
 
 def main():
@@ -16,15 +14,28 @@ def main():
     ap.add_argument("--clips-meta", required=True)
     ap.add_argument("--ov-concat", required=True)
     ap.add_argument("--audio", required=True)
+    ap.add_argument("--brand", default=None, help="Optional brand.json path")
+    ap.add_argument("--fps", type=int, default=60, help="Output FPS (default: 60 final; use 30 for draft)")
+    ap.add_argument("--draft", action="store_true", help="Shortcut for 30 fps fast draft render")
     ap.add_argument("--out", required=True)
     ap.add_argument("--upload-folder-id", default=None, help="Optional Google Drive folder ID for auto-upload")
     args = ap.parse_args()
 
-    with open(args.timeline) as f:
+    fps = 30 if args.draft else int(args.fps)
+    default_trans_dur = round(11 / 60.0, 4)  # 11 frames @ 60fps (~0.1833s)
+    if args.brand and os.path.isfile(args.brand):
+        with open(args.brand, encoding="utf-8") as f:
+            brand = json.load(f)
+        if not args.draft and args.fps == 60:
+            fps = int(brand.get("video", {}).get("fps", fps))
+
+    h264_level = "4.2" if fps > 30 else "4.1"
+
+    with open(args.timeline, encoding="utf-8") as f:
         tl = json.load(f)
-    with open(args.vo_plan) as f:
+    with open(args.vo_plan, encoding="utf-8") as f:
         vp = json.load(f)
-    with open(args.clips_meta) as f:
+    with open(args.clips_meta, encoding="utf-8") as f:
         meta = json.load(f)
 
     clips_dir = os.path.dirname(os.path.abspath(args.clips_meta))
@@ -35,8 +46,6 @@ def main():
     total_dur = float(vp["total_dur"])
     sched_by_id = {b["id"]: b for b in vp["schedule"]}
 
-    # Expand clip plan anchored cleanly to exact VO/music_break block boundaries!
-    # Each entry in tl["clip_groups"] maps a block_id to 1..K clips with weights + varied xfade transitions!
     raw_clips = []
     for grp in tl["clip_groups"]:
         blk = sched_by_id[grp["block_id"]]
@@ -54,40 +63,35 @@ def main():
                 "t_start": cur_t,
                 "t_end": t_next,
                 "motion": it.get("motion", "break_in" if is_break else ("in" if len(raw_clips) % 2 == 0 else "out")),
-                "transition": it.get("transition", "smoothleft"),
-                "trans_dur": float(it.get("trans_dur", 0.30)),
+                "transition": it.get("transition", "slideleft"),
+                "trans_dur": float(it.get("trans_dur", default_trans_dur)),
                 "is_break": is_break,
             })
             cur_t = t_next
 
-    # Stretch first/last clips and close tiny post_pause_sec gaps so clips are strictly contiguous
     raw_clips[0]["t_start"] = 0.0
     for i in range(len(raw_clips) - 1):
         raw_clips[i]["t_end"] = raw_clips[i + 1]["t_start"]
     raw_clips[-1]["t_end"] = total_dur
 
-    # Compute exact frame-aligned segment durations WITH xfade outgoing overlap!
-    # For N clips:
-    #   clip i (i < N-1) has outgoing transition d_i; its rendered duration L_i = (t_end_i - t_start_i) + d_i
-    #   Wait: with FFmpeg xfade, total length = sum(L_i) - sum(d_i).
-    #   So if we set L_i = slot_dur_i + d_i (for i < N-1) and L_{N-1} = slot_dur_{N-1},
-    #   then xfade offset_i = sum_{k=0..i}(L_k) - sum_{k=0..i}(d_k) = sum_{k=0..i}(slot_dur_k) = t_end_i!
-    #   EVERY transition triggers right on t_end_i, and total length == sum(slot_dur) == total_dur EXACTLY!
     segments = []
     for i, rc in enumerate(raw_clips):
         slot_dur = rc["t_end"] - rc["t_start"]
         has_next = (i < len(raw_clips) - 1)
-        # Clamp transition duration safely to <= 40% of either adjacent clip's slot duration
         if has_next:
             next_slot = raw_clips[i + 1]["t_end"] - raw_clips[i + 1]["t_start"]
-            d_i = min(rc["trans_dur"], slot_dur * 0.40, next_slot * 0.40)
-            d_i = round(round(d_i * FPS) / FPS, 4)
+            d_raw = rc["trans_dur"]
+            # Enforce crisp 10-12 frame window @ 60fps (0.167s-0.200s) for slide/wipe transitions
+            if fps == 60 and rc["transition"] in ("slideleft", "slideright", "wipeleft", "wiperight", "slideup", "slidedown"):
+                d_raw = max(10.0 / fps, min(12.0 / fps, d_raw))
+            d_i = min(d_raw, slot_dur * 0.40, next_slot * 0.40)
+            d_i = round(round(d_i * fps) / fps, 4)
         else:
             d_i = 0.0
 
         gross_dur = slot_dur + d_i
-        n_frames = max(15, int(round(gross_dur * FPS)))
-        gross_dur = n_frames / FPS
+        n_frames = max(15, int(round(gross_dur * fps)))
+        gross_dur = n_frames / fps
 
         info = meta[rc["cid"]]
         src_path = os.path.join(clips_dir, info["file"])
@@ -108,7 +112,7 @@ def main():
             "is_break": rc["is_break"],
         })
 
-    print(f"Rendering {len(segments)} clips with CapCut xfade overlaps (4 workers)...", flush=True)
+    print(f"Rendering {len(segments)} clips @ {fps} fps with crisp slide/wipe xfade overlaps (4 workers)...", flush=True)
 
     def render_seg(seg):
         out_seg = os.path.join(seg_dir, f"seg_{seg['idx']:02d}.mp4")
@@ -116,10 +120,8 @@ def main():
         mot = seg["motion"]
 
         if mot == "break_in":
-            # Dynamic punchy CapCut zoom-in during loud NO-VO music showcase!
             z_expr = f"1.01+0.075*(t/{dur:.4f})+0.03*exp(-t*10)"
         elif mot == "break_pulse":
-            # Lively beat-bounce energy for welding sparks climax!
             z_expr = "1.02+0.055*exp(-mod(t,0.50)*12)"
         elif mot == "out":
             z_expr = f"1.048-0.048*(t/{dur:.4f})"
@@ -136,8 +138,8 @@ def main():
             "scale=1080:1920:force_original_aspect_ratio=increase",
             "crop=1080:1920",
             "setsar=1",
-            "fps=30",
-            "settb=1/30",
+            f"fps={fps}",
+            f"settb=1/{fps}",
             "setpts=PTS-STARTPTS",
             f"scale=w='trunc(1080*({z_expr})/2)*2':h='trunc(1920*({z_expr})/2)*2':eval=frame",
             "crop=1080:1920",
@@ -155,7 +157,7 @@ def main():
             "-frames:v", str(seg["n_frames"]),
             "-c:v", "libx264", "-preset", "fast", "-crf", "18",
             "-pix_fmt", "yuv420p",
-            "-video_track_timescale", "30",
+            "-video_track_timescale", str(fps),
             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
             "-an", out_seg
         ]
@@ -167,7 +169,6 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
         done = sorted(ex.map(render_seg, segments))
 
-    # Build FFmpeg xfade chain across all N segments + overlay + dynamic audio mix in ONE clean pass!
     inputs = []
     for _, seg_path in done:
         inputs += ["-i", seg_path]
@@ -176,9 +177,8 @@ def main():
     inputs += ["-f", "concat", "-safe", "0", "-i", args.ov_concat, "-i", args.audio]
 
     fc = []
-    # Normalize timebase of each input stream before xfade
     for i in range(len(done)):
-        fc.append(f"[{i}:v]settb=1/30,fps=30,format=yuv420p[s{i}]")
+        fc.append(f"[{i}:v]settb=1/{fps},fps={fps},format=yuv420p[s{i}]")
 
     cur_lbl = "[s0]"
     cum_dur = segments[0]["gross_dur"]
@@ -188,20 +188,20 @@ def main():
         offset = max(0.0, cum_dur - d_i)
         next_lbl = f"[xf{i}]"
         fc.append(f"{cur_lbl}[s{i + 1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
-        print(f"  xfade {i:02d}->{i+1:02d}: {tr_type:11s} dur={d_i:.2f}s @ offset={offset:5.2f}s", flush=True)
+        print(f"  xfade {i:02d}->{i+1:02d}: {tr_type:11s} dur={d_i:.3f}s ({int(round(d_i * fps))}f) @ offset={offset:5.2f}s", flush=True)
         cum_dur = offset + segments[i + 1]["gross_dur"]
         cur_lbl = next_lbl
 
-    fade_out_st = max(0.0, total_dur - 0.55)
-    fc.append(f"[{ov_idx}:v]fps=30,format=rgba[ov]")
+    fade_out_st = max(0.0, total_dur - 0.50)
+    fc.append(f"[{ov_idx}:v]fps={fps},format=rgba[ov]")
     fc.append(
         f"{cur_lbl}[ov]overlay=0:0:shortest=1,"
-        f"fade=t=in:st=0:d=0.25:color=black,"
-        f"fade=t=out:st={fade_out_st:.3f}:d=0.55:color=black[vfinal]"
+        f"fade=t=in:st=0:d=0.20:color=black,"
+        f"fade=t=out:st={fade_out_st:.3f}:d=0.50:color=black[vfinal]"
     )
 
     fc_script = os.path.join(work_dir, "filter_complex.txt")
-    with open(fc_script, "w") as f:
+    with open(fc_script, "w", encoding="utf-8") as f:
         f.write(";\n".join(fc))
 
     cmd_final = [
@@ -210,17 +210,21 @@ def main():
         "-filter_complex_script", fc_script,
         "-map", "[vfinal]",
         "-map", f"{aud_idx}:a",
-        "-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
+        "-c:v", "libx264", "-profile:v", "high", "-level", h264_level,
         "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-        "-r", "30",
+        "-r", str(fps),
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-movflags", "+faststart",
         "-t", f"{total_dur:.3f}",
         args.out
     ]
 
-    print(f"Chaining {len(done)-1} varied CapCut xfade transitions + overlays (expected ~{cum_dur:.2f}s -> trimmed {total_dur:.2f}s)...", flush=True)
+    print(
+        f"Chaining {len(done)-1} slide/wipe xfade transitions @ {fps} fps (H.264 High {h264_level}, "
+        f"expected ~{cum_dur:.2f}s -> trimmed {total_dur:.2f}s)...",
+        flush=True,
+    )
     r = subprocess.run(cmd_final, capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stderr[-1800:])

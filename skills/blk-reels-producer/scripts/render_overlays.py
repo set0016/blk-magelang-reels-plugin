@@ -1,25 +1,779 @@
 #!/usr/bin/env python3
-"""Render Hijau-Putih Humas Pemda DIY overlays: Quote-Box (“), context pills, karaoke subtitles, and @blkmagelang CTA card."""
+"""Render BLK Magelang 9:16 Reels Design System overlays (Electric Cobalt / Cloud Mist).
+
+Features:
+- 3-zone radial gradient (spotlight -> midtone -> vignette) + subtle noise grain (0.03-0.05)
+- Alternating Dark (Electric Cobalt) <-> Light (Cloud Mist) themes (+ optional Petrol / Krem Klasik)
+- Strict IG Reels Safe Zone (Top 0-288px & Bottom 1500-1920px empty, Right UI margin x<=940 for y>960)
+- Schema toggles: showSafeZoneGuides (mandatory False for final) & showFooterContact (default False)
+- Plus Jakarta Sans (display, -0.03em) & Space Grotesk (eyebrow uppercase, +0.08em)
+- Kinetic typography (useVoice): active word highlighted in #FACC15 (dark) / #FF6B35 (light)
+- Easing.out(Easing.exp) entrances & useBeat pulse (scale 1.0->1.05, rotation +/-1.5deg)
+- Two modes: documentary (translucent edge gradients + lower-third) & motion (full radial gradient)
+"""
 import argparse
 import json
+import math
 import os
 import re
+import sys
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 W, H = 1080, 1920
 
-DEFAULT_KEYWORDS = {
-    "SOBAT", "KOMPETEN", "PELATIHAN", "LAS", "SATU", "BULAN", "16", "NOVEMBER", "17", "DESEMBER", "2026",
-    "BLK", "KABUPATEN", "MAGELANG", "DITEMPA", "NOL", "SIAP", "KERJA", "DISIPLIN", "APD", "PELINDUNG",
-    "DIRI", "PLAT", "BAJA", "PRESISI", "FABRIKASI", "POTONG", "MEMOTONG", "BESI", "GERINDA", "MENGGERINDA",
-    "OTOMATIS", "INDUSTRI", "MOMEN", "DITUNGGU", "HELM", "PERCIKAN", "API", "MENYALA", "PENGELASAN",
-    "BENGKEL", "INSTRUKTUR", "TEORI", "KOLABORASI", "KETELITIAN", "EVALUASI", "NYATA", "BERSAING",
-    "KEREN", "SHARE", "TAG", "SKILL", "BERSERTIFIKASI", "GRATIS", "DAFTAR", "BLKMAGELANG"
-}
-
 
 def rgba(v):
-    return tuple(v)
+    return tuple(int(c) for c in v)
+
+
+def ease_out_exp(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return 1.0 if x >= 1.0 else (1.0 - math.pow(2.0, -10.0 * x))
+
+
+def beat_phase(t: float, bpm: float) -> float:
+    """Return 0..1 envelope pulsing at each beat peak."""
+    if bpm <= 0:
+        return 0.0
+    period = 60.0 / bpm
+    frac = (t % period) / period
+    return math.exp(-frac * 7.5)
+
+
+def resolve_theme(brand: dict, theme_name: str, scene_idx: int) -> dict:
+    themes = brand["themes"]
+    if theme_name in ("electric_cobalt", "cloud_mist"):
+        return themes[theme_name]
+    opt = themes.get("optional", {})
+    if theme_name in opt:
+        return opt[theme_name]
+    return themes["electric_cobalt"] if (scene_idx % 2 == 0) else themes["cloud_mist"]
+
+
+def _font_search_dirs(script_dir: str) -> list:
+    dirs = [
+        os.path.join(script_dir, "..", "fonts"),
+        os.path.join(script_dir, "..", "..", "..", "fonts"),
+        "/usr/share/fonts/truetype/plus-jakarta-sans",
+        "/usr/share/fonts/truetype/jakarta",
+        "/usr/share/fonts/truetype/space-grotesk",
+        "/usr/share/fonts/truetype/montserrat",
+        "/usr/share/fonts/truetype/dejavu",
+        os.path.expanduser("~/.local/share/fonts"),
+    ]
+    if os.name == "nt":
+        win_dir = os.environ.get("WINDIR", r"C:\Windows")
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        dirs.append(os.path.join(win_dir, "Fonts"))
+        if local_app:
+            dirs.append(os.path.join(local_app, "Microsoft", "Windows", "Fonts"))
+    return [os.path.abspath(d) for d in dirs if d]
+
+
+class FontManager:
+    FALLBACKS = {
+        "display_extrabold": [
+            "PlusJakartaSans-ExtraBold.ttf",
+            "PlusJakartaSans-Bold.ttf",
+            "Montserrat-Black.ttf",
+            "Montserrat-ExtraBold.ttf",
+            "segoeuib.ttf",
+            "arialbd.ttf",
+            "DejaVuSans-Bold.ttf",
+        ],
+        "display_bold": [
+            "PlusJakartaSans-Bold.ttf",
+            "PlusJakartaSans-SemiBold.ttf",
+            "Montserrat-Bold.ttf",
+            "segoeuib.ttf",
+            "arialbd.ttf",
+            "DejaVuSans-Bold.ttf",
+        ],
+        "label_bold": [
+            "SpaceGrotesk-Bold.ttf",
+            "SpaceGrotesk-SemiBold.ttf",
+            "Montserrat-ExtraBold.ttf",
+            "segoeuib.ttf",
+            "arialbd.ttf",
+            "DejaVuSans-Bold.ttf",
+        ],
+    }
+
+    def __init__(self, brand_fonts: dict, script_dir: str):
+        self.brand_fonts = brand_fonts or {}
+        self.search_dirs = _font_search_dirs(script_dir)
+        self.resolved_paths = {}
+        self.cache = {}
+        self.warned = set()
+
+    def _find_path(self, key: str) -> str:
+        if key in self.resolved_paths:
+            return self.resolved_paths[key]
+
+        candidates = []
+        raw = self.brand_fonts.get(key)
+        if isinstance(raw, str):
+            candidates.append(raw)
+        elif isinstance(raw, list):
+            candidates.extend(raw)
+        candidates.extend(self.FALLBACKS.get(key, []))
+
+        for cand in candidates:
+            if os.path.isabs(cand) and os.path.isfile(cand):
+                self.resolved_paths[key] = cand
+                return cand
+            fname = os.path.basename(cand)
+            for d in self.search_dirs:
+                p = os.path.join(d, fname)
+                if os.path.isfile(p):
+                    if key not in self.warned and (
+                        ("PlusJakarta" in (raw[0] if isinstance(raw, list) and raw else str(raw)) and "Jakarta" not in fname)
+                        or ("SpaceGrotesk" in (raw[0] if isinstance(raw, list) and raw else str(raw)) and "SpaceGrotesk" not in fname)
+                    ):
+                        print(f"[WARN] Font '{key}' preferred not found; using fallback: {p}", file=sys.stderr, flush=True)
+                        self.warned.add(key)
+                    self.resolved_paths[key] = p
+                    return p
+
+        self.resolved_paths[key] = ""
+        return ""
+
+    def get(self, key: str, size: int):
+        ck = (key, int(size))
+        if ck not in self.cache:
+            p = self._find_path(key)
+            if p:
+                self.cache[ck] = ImageFont.truetype(p, int(size))
+            else:
+                if key not in self.warned:
+                    print(f"[WARN] No TTF font found for '{key}'; using PIL default font.", file=sys.stderr, flush=True)
+                    self.warned.add(key)
+                self.cache[ck] = ImageFont.load_default()
+        return self.cache[ck]
+
+
+def measure_tracked_text(draw: ImageDraw.ImageDraw, text: str, font, tracking_px: float) -> float:
+    if not text:
+        return 0.0
+    total = 0.0
+    for i, ch in enumerate(text):
+        bb = draw.textbbox((0, 0), ch, font=font)
+        adv = draw.textlength(ch, font=font) if hasattr(draw, "textlength") else (bb[2] - bb[0])
+        total += adv
+        if i < len(text) - 1:
+            total += tracking_px
+    return total
+
+
+def draw_tracked_text(
+    draw: ImageDraw.ImageDraw,
+    pos: tuple,
+    text: str,
+    font,
+    fill,
+    tracking_em: float = 0.0,
+    anchor: str = "lm",
+    stroke_width: int = 0,
+    stroke_fill=None,
+):
+    if not text:
+        return
+    size = getattr(font, "size", 32)
+    tracking_px = size * tracking_em
+    total_w = measure_tracked_text(draw, text, font, tracking_px)
+    x, y = pos
+    if anchor[0] == "m":
+        cur_x = x - total_w * 0.5
+    elif anchor[0] == "r":
+        cur_x = x - total_w
+    else:
+        cur_x = x
+
+    v_anchor = anchor[1] if len(anchor) > 1 else "m"
+    ch_anchor = "l" + v_anchor
+    for i, ch in enumerate(text):
+        kwargs = {"font": font, "fill": fill, "anchor": ch_anchor}
+        if stroke_width > 0 and stroke_fill is not None:
+            kwargs["stroke_width"] = stroke_width
+            kwargs["stroke_fill"] = stroke_fill
+        draw.text((cur_x, y), ch, **kwargs)
+        adv = draw.textlength(ch, font=font) if hasattr(draw, "textlength") else (draw.textbbox((0, 0), ch, font=font)[2])
+        cur_x += adv + (tracking_px if i < len(text) - 1 else 0.0)
+
+
+def wrap_headline(text: str, max_lines: int = 2) -> list:
+    """Respect Headline Budget: split explicit '\\n' or '/' or wrap nicely into <=2 lines."""
+    if "\n" in text:
+        return [ln.strip() for ln in text.splitlines() if ln.strip()][:max_lines]
+    if " / " in text:
+        return [ln.strip() for ln in text.split(" / ") if ln.strip()][:max_lines]
+    words = text.strip().split()
+    if len(words) <= 2 or max_lines <= 1:
+        return [" ".join(words)]
+    mid = max(1, (len(words) + 1) // 2)
+    return [" ".join(words[:mid]), " ".join(words[mid:])][:max_lines]
+
+
+class BackgroundFactory:
+    """Caches vectorized 3-zone radial gradients + deterministic grain (0.03-0.05 opacity)."""
+
+    def __init__(self, noise_opacity: float = 0.04):
+        self.noise_opacity = max(0.03, min(0.05, float(noise_opacity)))
+        self.cache = {}
+        rng = np.random.default_rng(42)
+        self.grain = rng.normal(0.0, 255.0 * self.noise_opacity, (H, W, 1)).astype(np.float32)
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        self.xx = xx / float(W)
+        self.yy = yy / float(H)
+
+    def get_motion_bg(self, theme_key: str, theme: dict) -> Image.Image:
+        if theme_key in self.cache:
+            return self.cache[theme_key].copy()
+
+        cx, cy = theme.get("spotlight_center", [0.50, 0.38])
+        mid_stop = float(theme.get("midtone_stop", 0.48))
+        # Normalize aspect ratio so radial gradient forms a natural circle
+        dx = (self.xx - cx) * (W / H)
+        dy = (self.yy - cy)
+        r = np.sqrt(dx * dx + dy * dy)
+        max_r = 0.82
+        t = np.clip(r / max_r, 0.0, 1.0)
+
+        c0 = np.array(theme["spotlight"][:3], dtype=np.float32)
+        c1 = np.array(theme["midtone"][:3], dtype=np.float32)
+        c2 = np.array(theme["vignette"][:3], dtype=np.float32)
+
+        t1 = np.clip(t / max(0.05, mid_stop), 0.0, 1.0)[..., None]
+        t2 = np.clip((t - mid_stop) / max(0.05, 1.0 - mid_stop), 0.0, 1.0)[..., None]
+        rgb = np.where(t[..., None] <= mid_stop, c0 + (c1 - c0) * t1, c1 + (c2 - c1) * t2)
+        rgb = np.clip(rgb + self.grain, 0.0, 255.0).astype(np.uint8)
+        alpha = np.full((H, W, 1), 255, dtype=np.uint8)
+        img = Image.fromarray(np.concatenate([rgb, alpha], axis=2), mode="RGBA")
+        self.cache[theme_key] = img
+        return img.copy()
+
+
+def build_doc_edge_scrim(theme: dict, top_y: int, bottom_y: int) -> Image.Image:
+    """Translucent themed edge gradients strictly INSIDE [top_y, bottom_y) so center faces stay 100% clear."""
+    arr = np.zeros((H, W, 4), dtype=np.uint8)
+    base_rgb = theme["doc_scrim"][:3]
+    peak_a = float(theme["doc_scrim"][3]) if len(theme["doc_scrim"]) > 3 else 185.0
+
+    # Top safe-box band (fade smoothly at 288->330, hold mildly, fade out cleanly to 0 at 660)
+    t_fade_in_end = top_y + 32
+    t_fade_out_start = top_y + 200
+    t_fade_out_end = top_y + 380
+    for y in range(top_y, min(bottom_y, t_fade_out_end)):
+        if y < t_fade_in_end:
+            u = (y - top_y) / max(1.0, t_fade_in_end - top_y)
+            a = peak_a * 0.52 * math.sin(u * math.pi * 0.5)
+        elif y < t_fade_out_start:
+            a = peak_a * 0.52
+        else:
+            u = (y - t_fade_out_start) / max(1.0, t_fade_out_end - t_fade_out_start)
+            a = peak_a * 0.52 * (1.0 - u) ** 1.7
+        arr[y, :, 0] = base_rgb[0]
+        arr[y, :, 1] = base_rgb[1]
+        arr[y, :, 2] = base_rgb[2]
+        arr[y, :, 3] = int(max(0, min(255, round(a))))
+
+    # Bottom safe-box lower-third band (fade in 1140->1280, hold, fade to 0 strictly before 1500)
+    b_start = max(top_y, bottom_y - 360)
+    b_peak = bottom_y - 170
+    b_end = bottom_y - 1
+    for y in range(b_start, bottom_y):
+        if y < b_peak:
+            u = (y - b_start) / max(1.0, b_peak - b_start)
+            a = peak_a * 0.78 * (u ** 1.4)
+        else:
+            u = (y - b_peak) / max(1.0, b_end - b_peak)
+            a = peak_a * 0.78 * max(0.0, 1.0 - (u ** 2.2))
+        arr[y, :, 0] = base_rgb[0]
+        arr[y, :, 1] = base_rgb[1]
+        arr[y, :, 2] = base_rgb[2]
+        arr[y, :, 3] = int(max(0, min(255, round(a))))
+
+    return Image.fromarray(arr, mode="RGBA")
+
+
+def draw_safe_zone_guides(img: Image.Image, sz: dict, fonts: FontManager):
+    """Draw preview-only IG Reels Safe Zone guides (MUST be False on final render)."""
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(overlay)
+    top_y = int(sz["top_px"])
+    bottom_y = int(sz["bottom_y"])
+    pad_l = int(sz["padding_left"])
+    pad_r = int(sz["padding_right"])
+    right_ui_x = int(sz["right_ui_limit_x"])
+    right_ui_y = int(sz["right_ui_start_y"])
+
+    # Shaded forbidden regions
+    d.rectangle([0, 0, W, top_y], fill=(239, 68, 68, 52))
+    d.rectangle([0, bottom_y, W, H], fill=(239, 68, 68, 52))
+    d.rectangle([right_ui_x, right_ui_y, W, bottom_y], fill=(250, 204, 21, 38))
+
+    # Active Safe Box border
+    d.rectangle([pad_l, top_y, W - pad_r, bottom_y], outline=(34, 197, 94, 210), width=3)
+    d.line([(0, top_y), (W, top_y)], fill=(239, 68, 68, 220), width=3)
+    d.line([(0, bottom_y), (W, bottom_y)], fill=(239, 68, 68, 220), width=3)
+    d.line([(right_ui_x, right_ui_y), (right_ui_x, bottom_y)], fill=(250, 204, 21, 220), width=3)
+
+    fl = fonts.get("label_bold", 22)
+    d.text((W // 2, top_y // 2), "TOP SAFE ZONE (0-288px) — KOSONG BERSIH", font=fl, fill=(255, 255, 255, 225), anchor="mm")
+    d.text((W // 2, bottom_y + (H - bottom_y) // 2), "BOTTOM SAFE ZONE (1500-1920px) — KOSONG BERSIH", font=fl, fill=(255, 255, 255, 225), anchor="mm")
+    img.alpha_composite(overlay)
+
+
+def draw_eyebrow_pill(
+    img: Image.Image,
+    label: str,
+    x: int,
+    y: int,
+    fonts: FontManager,
+    bg_color,
+    text_color,
+    font_size: int = 28,
+    max_right: int = 940,
+    pulse_scale: float = 1.0,
+    pulse_deg: float = 0.0,
+):
+    label = label.upper().strip()
+    if not label:
+        return 0
+    fp = fonts.get("label_bold", font_size)
+    tmp = ImageDraw.Draw(img)
+    tw = measure_tracked_text(tmp, label, fp, font_size * 0.08)
+    pw = int(round(tw + 52))
+    ph = int(round(font_size + 28))
+    if x + pw > max_right:
+        pw = max(120, max_right - x)
+
+    badge = Image.new("RGBA", (pw + 24, ph + 24), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(badge)
+    bd.rounded_rectangle([12, 12, 12 + pw, 12 + ph], radius=ph // 2, fill=bg_color)
+    draw_tracked_text(bd, (12 + pw * 0.5, 12 + ph * 0.5), label, fp, text_color, tracking_em=0.08, anchor="mm")
+
+    if abs(pulse_scale - 1.0) > 0.002 or abs(pulse_deg) > 0.05:
+        nw = max(1, int(round(badge.width * pulse_scale)))
+        nh = max(1, int(round(badge.height * pulse_scale)))
+        badge = badge.resize((nw, nh), Image.Resampling.BICUBIC)
+        if abs(pulse_deg) > 0.05:
+            badge = badge.rotate(pulse_deg, resample=Image.Resampling.BICUBIC, expand=True)
+
+    bx = x - 12 - (badge.width - (pw + 24)) // 2
+    by = y - 12 - (badge.height - (ph + 24)) // 2
+    img.alpha_composite(badge, (bx, by))
+    return ph
+
+
+def draw_theme_shape(img: Image.Image, theme: dict, mode: str, pulse_scale: float = 1.0):
+    """Draw halo (#93C5FD glow) on dark themes or contrast arch (#2563EB) on light themes (motion mode)."""
+    if mode != "motion":
+        return
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    if theme.get("is_dark", True):
+        halo_col = rgba(theme.get("halo", [147, 197, 253, 56]))
+        r = int(round(300 * pulse_scale))
+        cx, cy = 510, 760
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=halo_col)
+        layer = layer.filter(ImageFilter.GaussianBlur(58))
+        # Subtle crisp ring inside safe zone
+        rd = ImageDraw.Draw(layer)
+        r_ring = int(round(315 * pulse_scale))
+        rd.ellipse([cx - r_ring, cy - r_ring, cx + r_ring, cy + r_ring], outline=(255, 255, 255, 34), width=3)
+    else:
+        arch_col = rgba(theme.get("arch", [37, 99, 235, 255]))
+        # Clean rounded geometric arch strictly inside [288, 1500)
+        arch_alpha = (arch_col[0], arch_col[1], arch_col[2], 32)
+        cx, cy = 510, 810
+        r = int(round(330 * pulse_scale))
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=arch_alpha)
+        d.rounded_rectangle([140, 1080, 880, 1290], radius=38, fill=(arch_col[0], arch_col[1], arch_col[2], 18))
+    img.alpha_composite(layer)
+
+
+def draw_header_block(
+    img: Image.Image,
+    hdr: dict,
+    theme: dict,
+    accents: dict,
+    fonts: FontManager,
+    sz: dict,
+    mode: str,
+    enter_u: float = 1.0,
+    pulse: float = 0.0,
+):
+    top_y = int(sz["top_px"])
+    left_x = int(sz["padding_left"])
+    max_right = int(sz["right_ui_limit_x"])
+    max_w = min(int(sz["max_width"]), max_right - left_x)
+    is_dark = theme.get("is_dark", True)
+
+    eased = ease_out_exp(enter_u)
+    y_offset = int(round((1.0 - eased) * 34))
+
+    pill_text = hdr.get("pill", "")
+    hl_text = hdr.get("headline")
+    if not hl_text:
+        l1 = hdr.get("line1", "").strip()
+        l2 = hdr.get("line2", "").strip()
+        hl_text = f"{l1}\n{l2}" if l2 else l1
+    lines = wrap_headline(hl_text, max_lines=2)
+
+    if mode == "motion":
+        base_y = max(top_y + 72, 430) + y_offset
+        hl_size = 86 if len(lines) >= 2 else 98
+    else:
+        base_y = top_y + 38 + y_offset
+        hl_size = 58 if len(lines) >= 2 else 66
+
+    # Eyebrow / Pill Badge (Space Grotesk Bold uppercase +0.08em)
+    if pill_text:
+        if is_dark:
+            p_bg = rgba(accents["yellow"])
+            p_fg = rgba(accents["yellow_text"])
+        else:
+            p_bg = rgba(accents["coral_orange"])
+            p_fg = rgba(accents["coral_text"])
+        ph = draw_eyebrow_pill(
+            img,
+            pill_text,
+            left_x,
+            base_y,
+            fonts,
+            p_bg,
+            p_fg,
+            font_size=28,
+            max_right=max_right,
+            pulse_scale=1.0 + 0.03 * pulse,
+            pulse_deg=0.8 * math.sin(pulse * math.pi) if pulse > 0.2 else 0.0,
+        )
+        text_y = base_y + ph + (34 if mode == "motion" else 22)
+    else:
+        text_y = base_y
+
+    # Stat callout (optional in motion mode)
+    stat_text = hdr.get("stat")
+    if mode == "motion" and stat_text:
+        fstat = fonts.get("display_extrabold", 112)
+        d = ImageDraw.Draw(img)
+        stat_col = rgba(accents["yellow"]) if is_dark else rgba(theme.get("text_accent", theme["text_primary"]))
+        draw_tracked_text(d, (left_x, text_y + 52), str(stat_text), fstat, stat_col, tracking_em=-0.03, anchor="lm")
+        text_y += 126
+
+    # Headline (Plus Jakarta Sans ExtraBold, max 2 lines, tracking -0.03em, line-height 1.05)
+    fhl = fonts.get("display_extrabold", hl_size)
+    # Fit width automatically within max_w
+    tmp = ImageDraw.Draw(img)
+    while hl_size > 40:
+        fhl = fonts.get("display_extrabold", hl_size)
+        widest = max((measure_tracked_text(tmp, ln, fhl, hl_size * -0.03) for ln in lines), default=0.0)
+        if widest <= max_w:
+            break
+        hl_size -= 4
+
+    line_h = int(round(hl_size * 1.08))
+    fg_main = rgba(theme["text_primary"])
+    fg_accent = rgba(accents["yellow"]) if is_dark else rgba(theme.get("text_accent", theme["text_primary"]))
+
+    # Optional subtle shadow in documentary mode for crisp legibility on real footage
+    if mode == "documentary":
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh)
+        for idx, ln in enumerate(lines):
+            cy = text_y + idx * line_h + hl_size // 2
+            draw_tracked_text(sd, (left_x + 2, cy + 4), ln, fhl, (0, 0, 0, 145 if is_dark else 0), tracking_em=-0.03, anchor="lm")
+        sh = sh.filter(ImageFilter.GaussianBlur(5))
+        img.alpha_composite(sh)
+
+    d = ImageDraw.Draw(img)
+    for idx, ln in enumerate(lines):
+        cy = text_y + idx * line_h + hl_size // 2
+        col = fg_main if idx == 0 else fg_accent
+        draw_tracked_text(d, (left_x, cy), ln, fhl, col, tracking_em=-0.03, anchor="lm")
+
+    # Optional short sublabel body (only in motion mode to keep documentary clean)
+    sub_text = hdr.get("sub")
+    if mode == "motion" and sub_text:
+        fsub = fonts.get("display_bold", 38)
+        sub_y = text_y + len(lines) * line_h + 36
+        sub_col = rgba(theme.get("text_secondary", theme["text_primary"]))
+        # Card surface for body in motion mode
+        card_box = [left_x, sub_y, left_x + max_w, sub_y + 104]
+        cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cl)
+        if not is_dark:
+            shc = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            ImageDraw.Draw(shc).rounded_rectangle(
+                [card_box[0], card_box[1] + 12, card_box[2], card_box[3] + 12],
+                radius=24,
+                fill=rgba(theme.get("card_shadow", [30, 58, 138, 26])),
+            )
+            shc = shc.filter(ImageFilter.GaussianBlur(14))
+            img.alpha_composite(shc)
+        cd.rounded_rectangle(
+            card_box,
+            radius=24,
+            fill=rgba(theme["card_bg"]),
+            outline=rgba(theme["card_border"]),
+            width=2,
+        )
+        img.alpha_composite(cl)
+        draw_tracked_text(
+            ImageDraw.Draw(img),
+            (left_x + 30, (card_box[1] + card_box[3]) * 0.5),
+            sub_text,
+            fsub,
+            sub_col,
+            tracking_em=-0.02,
+            anchor="lm",
+        )
+
+
+def draw_kinetic_subtitle(
+    img: Image.Image,
+    phrase_words: list,
+    active_idx: int,
+    theme: dict,
+    fonts: FontManager,
+    sz: dict,
+    mode: str,
+):
+    """Kinetic typography (useVoice): currently spoken word switches to #FACC15 (dark) / #FF6B35 (light)."""
+    if not phrase_words:
+        return
+    is_dark = theme.get("is_dark", True)
+    font_size = 46 if mode == "documentary" else 50
+    fsub = fonts.get("display_extrabold", font_size)
+    tmp = ImageDraw.Draw(img)
+
+    tokens = [w["w"].upper() for w in phrase_words]
+    max_w = min(int(sz["max_width"]), int(sz["right_ui_limit_x"]) - int(sz["padding_left"]))
+    space_w = 18
+
+    lines = []
+    cur_ln, cur_w = [], 0.0
+    for idx, txt in enumerate(tokens):
+        tw = measure_tracked_text(tmp, txt, fsub, font_size * -0.02)
+        if cur_ln and cur_w + space_w + tw > max_w:
+            lines.append(cur_ln)
+            cur_ln, cur_w = [(idx, txt, tw)], tw
+        else:
+            cur_w = (cur_w + space_w + tw) if cur_ln else tw
+            cur_ln.append((idx, txt, tw))
+    if cur_ln:
+        lines.append(cur_ln)
+
+    line_h = int(round(font_size * 1.32))
+    total_h = len(lines) * line_h
+    center_y = min(int(sz["y_subtitle_center"]), int(sz["bottom_y"]) - 90 - total_h // 2)
+    base_y = center_y - total_h // 2
+    center_x = (int(sz["padding_left"]) + int(sz["right_ui_limit_x"])) * 0.5  # strictly avoids right UI margin!
+
+    active_col = rgba(theme["kinetic_highlight"])  # #FACC15 dark, #FF6B35 light
+    inactive_col = (255, 255, 255, 255) if is_dark else rgba(theme["text_primary"])
+
+    # Soft legibility backdrop pill for documentary mode on light theme or bright clips
+    pill_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(pill_layer)
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    cmds = []
+
+    for li, ln in enumerate(lines):
+        row_w = sum(x[2] for x in ln) + space_w * (len(ln) - 1)
+        x = center_x - row_w * 0.5
+        cy = base_y + li * line_h + line_h * 0.5
+        for idx, txt, tw in ln:
+            is_active = (idx == active_idx)
+            if is_active and is_dark:
+                sd.text((x + tw * 0.5 + 2, cy + 4), txt, font=fsub, fill=(0, 0, 0, 175), anchor="mm")
+            elif is_dark:
+                sd.text((x + tw * 0.5 + 2, cy + 4), txt, font=fsub, fill=(0, 0, 0, 165), anchor="mm")
+            cmds.append((x + tw * 0.5, cy, txt, is_active))
+            x += tw + space_w
+
+        if mode == "documentary" and not is_dark:
+            pd.rounded_rectangle(
+                [center_x - row_w * 0.5 - 22, cy - line_h * 0.44, center_x + row_w * 0.5 + 22, cy + line_h * 0.44],
+                radius=18,
+                fill=(248, 250, 252, 224),
+            )
+
+    if is_dark:
+        sh = sh.filter(ImageFilter.GaussianBlur(6))
+        img.alpha_composite(sh)
+    img.alpha_composite(pill_layer)
+
+    d = ImageDraw.Draw(img)
+    for cx, cy, txt, is_active in cmds:
+        col = active_col if is_active else inactive_col
+        draw_tracked_text(
+            d,
+            (cx, cy),
+            txt,
+            fsub,
+            col,
+            tracking_em=-0.02,
+            anchor="mm",
+            stroke_width=3 if (is_dark and mode == "documentary") else 0,
+            stroke_fill=(15, 23, 42, 220) if is_dark else None,
+        )
+
+
+def draw_cta_card(
+    img: Image.Image,
+    cta_cfg: dict,
+    brand: dict,
+    theme: dict,
+    accents: dict,
+    fonts: FontManager,
+    sz: dict,
+    mode: str,
+    enter_u: float = 1.0,
+    pulse: float = 0.0,
+):
+    is_dark = theme.get("is_dark", True)
+    eased = ease_out_exp(enter_u)
+    y_shift = int(round((1.0 - eased) * 44))
+
+    left_x = int(sz["padding_left"])
+    right_x = int(sz["right_ui_limit_x"])
+    cx = (left_x + right_x) * 0.5
+    card_w = min(int(sz["max_width"]), right_x - left_x)
+    x0 = int(cx - card_w * 0.5)
+    x1 = int(cx + card_w * 0.5)
+    y0 = 490 + y_shift
+    y1 = 1235 + y_shift
+
+    # Soft shadow on light elevated card
+    cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(cl)
+    if not is_dark:
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle(
+            [x0, y0 + 18, x1, y1 + 18],
+            radius=36,
+            fill=rgba(theme.get("card_shadow", [30, 58, 138, 26])),
+        )
+        sh = sh.filter(ImageFilter.GaussianBlur(22))
+        img.alpha_composite(sh)
+
+    card_fill = rgba(theme["card_bg"]) if mode == "motion" else ((15, 35, 92, 225) if is_dark else (255, 255, 255, 246))
+    cd.rounded_rectangle([x0, y0, x1, y1], radius=36, fill=card_fill, outline=rgba(theme["card_border"]), width=2)
+    img.alpha_composite(cl)
+
+    # Eyebrow badge
+    kicker = cta_cfg.get("kicker", "PELATIHAN VOKASI")
+    draw_eyebrow_pill(
+        img,
+        kicker,
+        int(cx - 190),
+        y0 + 62,
+        fonts,
+        rgba(accents["yellow"]) if is_dark else rgba(theme.get("arch", [37, 99, 235, 255])),
+        rgba(accents["yellow_text"]) if is_dark else (255, 255, 255, 255),
+        font_size=28,
+        max_right=x1 - 24,
+    )
+
+    # Headline (max 2 lines)
+    title_lines = wrap_headline(cta_cfg.get("title", "PELATIHAN\nLAS"), max_lines=2)
+    ft_size = 76 if len(title_lines) >= 2 else 88
+    ft = fonts.get("display_extrabold", ft_size)
+    d = ImageDraw.Draw(img)
+    title_col = rgba(theme["text_primary"])
+    t_y = y0 + 215
+    for idx, ln in enumerate(title_lines):
+        draw_tracked_text(d, (cx, t_y + idx * int(ft_size * 1.08)), ln, ft, title_col, tracking_em=-0.03, anchor="mm")
+
+    inst_y = t_y + len(title_lines) * int(ft_size * 1.08) + 42
+    draw_tracked_text(
+        d,
+        (cx, inst_y),
+        brand["institution"].upper(),
+        fonts.get("label_bold", 30),
+        rgba(theme.get("text_secondary" if is_dark else "text_accent", theme["text_primary"])),
+        tracking_em=0.08,
+        anchor="mm",
+    )
+
+    # Period pill
+    period = cta_cfg.get("period", "")
+    btn_y = inst_y + 135
+    if period:
+        pl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(pl)
+        pd.rounded_rectangle(
+            [x0 + 60, inst_y + 42, x1 - 60, inst_y + 112],
+            radius=35,
+            fill=(255, 255, 255, 34) if is_dark else (238, 242, 246, 255),
+            outline=rgba(theme["card_border"]),
+            width=2,
+        )
+        img.alpha_composite(pl)
+        draw_tracked_text(
+            ImageDraw.Draw(img),
+            (cx, inst_y + 77),
+            period.upper(),
+            fonts.get("label_bold", 28),
+            rgba(theme["text_primary"]),
+            tracking_em=0.06,
+            anchor="mm",
+        )
+        btn_y = inst_y + 150
+
+    # Pulsing Coral Orange CTA Button (useBeat: scale 1.0 -> 1.05, rotation +/-1.5deg)
+    btn_text = cta_cfg.get("button", "SHARE & TAG TEMANMU!").upper()
+    bw, bh = int(card_w - 96), 94
+    btn_img = Image.new("RGBA", (bw + 40, bh + 40), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(btn_img)
+    bd.rounded_rectangle([20, 20, 20 + bw, 20 + bh], radius=bh // 2, fill=rgba(accents["coral_orange"]))
+    draw_tracked_text(bd, (20 + bw * 0.5, 20 + bh * 0.5), btn_text, fonts.get("label_bold", 29), rgba(accents["coral_text"]), tracking_em=0.06, anchor="mm")
+
+    p_scale = 1.0 + 0.045 * pulse
+    p_deg = 1.2 * math.sin(pulse * math.pi) if pulse > 0.2 else 0.0
+    if p_scale > 1.003:
+        btn_img = btn_img.resize((int(btn_img.width * p_scale), int(btn_img.height * p_scale)), Image.Resampling.BICUBIC)
+        if abs(p_deg) > 0.05:
+            btn_img = btn_img.rotate(p_deg, resample=Image.Resampling.BICUBIC, expand=True)
+
+    bx = int(cx - btn_img.width * 0.5)
+    by = int(min(btn_y, y1 - 150) - (btn_img.height - (bh + 40)) * 0.5)
+    img.alpha_composite(btn_img, (bx, by))
+
+    # Greeting line inside card
+    draw_tracked_text(
+        ImageDraw.Draw(img),
+        (cx, y1 - 52),
+        f"{brand['greeting']}  •  {brand['social']['instagram']}",
+        fonts.get("display_bold", 28),
+        rgba(theme.get("text_secondary" if is_dark else "text_primary")),
+        tracking_em=-0.01,
+        anchor="mm",
+    )
+
+
+def draw_footer_contact(img: Image.Image, text: str, theme: dict, fonts: FontManager, sz: dict):
+    """Optional footer contact strictly ABOVE bottom safe margin (bottom: 420px -> y<=1490)."""
+    y_center = min(int(sz.get("y_footer_contact", 1468)), int(sz["bottom_y"]) - 28)
+    cx = (int(sz["padding_left"]) + int(sz["right_ui_limit_x"])) * 0.5
+    fg = (255, 255, 255, 235) if theme.get("is_dark", True) else rgba(theme["text_primary"])
+    fnt = fonts.get("label_bold", 24)
+    d = ImageDraw.Draw(img)
+    if theme.get("is_dark", True):
+        draw_tracked_text(d, (cx + 1, y_center + 2), text.upper(), fnt, (0, 0, 0, 155), tracking_em=0.06, anchor="mm")
+    draw_tracked_text(d, (cx, y_center), text.upper(), fnt, fg, tracking_em=0.06, anchor="mm")
+
+
+def parse_bool_flag(cli_val, timeline_val, default_val: bool) -> bool:
+    if cli_val is not None:
+        return bool(cli_val)
+    if timeline_val is not None:
+        return bool(timeline_val)
+    return bool(default_val)
 
 
 def main():
@@ -28,38 +782,50 @@ def main():
     ap.add_argument("--vo-plan", required=True)
     ap.add_argument("--brand", required=True)
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--mode", choices=["documentary", "motion"], default=None, help="Override visual mode")
+    ap.add_argument("--bpm", type=float, default=None, help="Override music BPM for useBeat pulse")
+    ap.add_argument("--preview", action="store_true", help="Enable safe-zone guides for preview review")
+    sg = ap.add_mutually_exclusive_group()
+    sg.add_argument("--show-safe-zone-guides", dest="safe_guides", action="store_true", default=None)
+    sg.add_argument("--no-safe-zone-guides", dest="safe_guides", action="store_false", default=None)
+    fc = ap.add_mutually_exclusive_group()
+    fc.add_argument("--show-footer-contact", dest="footer_contact", action="store_true", default=None)
+    fc.add_argument("--no-footer-contact", dest="footer_contact", action="store_false", default=None)
     args = ap.parse_args()
 
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     os.makedirs(args.out_dir, exist_ok=True)
     frames_dir = os.path.join(args.out_dir, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
-    with open(args.timeline) as f:
+    with open(args.timeline, encoding="utf-8") as f:
         tl = json.load(f)
-    with open(args.vo_plan) as f:
+    with open(args.vo_plan, encoding="utf-8") as f:
         vp = json.load(f)
-    with open(args.brand) as f:
+    with open(args.brand, encoding="utf-8") as f:
         brand = json.load(f)
 
-    pal = brand["palette"]
-    GREEN_MAIN = rgba(pal["green_main"])
-    GREEN_DEEP = rgba(pal["green_deep"])
-    GREEN_PILL = rgba(pal["green_pill"])
-    GREEN_BRIGHT = rgba(pal["green_bright"])
-    WHITE = rgba(pal["white"])
-    WHITE_BOX = rgba(pal["white_box"])
-    CHARCOAL = rgba(pal["charcoal"])
-    SOFT_MINT = rgba(pal["soft_mint"])
+    sz = brand["video"]["safe_zone"]
+    top_y = int(sz["top_px"])
+    bottom_y = int(sz["bottom_y"])
+    accents = brand["accents"]
+    schema_defaults = brand["video"].get("schema_defaults", {})
 
-    fonts = brand["fonts"]
-    fnt = lambda k, sz: ImageFont.truetype(fonts[k], sz)
+    mode = args.mode or tl.get("mode", "documentary")
+    bpm = float(args.bpm if args.bpm is not None else tl.get("bpm", 124.0))
+    cli_guides = True if args.preview else args.safe_guides
+    show_guides = parse_bool_flag(cli_guides, tl.get("showSafeZoneGuides"), schema_defaults.get("showSafeZoneGuides", False))
+    show_footer = parse_bool_flag(args.footer_contact, tl.get("showFooterContact"), schema_defaults.get("showFooterContact", False))
+    footer_text = brand["social"].get("footer_contact", f"{brand['social']['instagram']} • WA {brand['social'].get('whatsapp', '08987143888')}")
+
+    fonts = FontManager(brand.get("fonts", {}), script_dir)
+    bg_factory = BackgroundFactory(accents.get("noise_opacity", 0.04))
 
     total_dur = float(vp["total_dur"])
     sched_by_id = {b["id"]: b for b in vp["schedule"]}
-    keywords = set(DEFAULT_KEYWORDS) | {k.upper() for k in tl.get("highlight_keywords", [])}
 
-    # --- Group words per VO block into crisp 3-4 word karaoke phrases ---
-    words = vp["words"]
+    # Build kinetic subtitle phrases (3-4 words per phrase, active word tracked by st..et)
+    words = vp.get("words", [])
     display_fix = {"praktek": "praktik", "Praktek": "Praktik"}
     for wd in words:
         for k, v in display_fix.items():
@@ -77,7 +843,6 @@ def main():
             phrases.append({"words": cur, "st": cur[0]["st"], "et": cur[-1]["et"], "block_id": wd["block_id"]})
             cur = []
 
-    # Smooth intra-block gaps without spilling into NO-VO music_break windows!
     for i in range(len(phrases) - 1):
         if phrases[i]["block_id"] == phrases[i + 1]["block_id"]:
             gap = phrases[i + 1]["st"] - phrases[i]["et"]
@@ -88,175 +853,30 @@ def main():
         else:
             phrases[i]["et"] = min(total_dur, phrases[i]["et"] + 0.12)
 
-    # Map headers from timeline.json using schedule block IDs
+    # Map headers with alternating Dark <-> Light themes
     headers = []
-    for h in tl.get("headers", []):
+    for idx, h in enumerate(tl.get("headers", [])):
         st = sched_by_id[h["start_block"]]["start"] if "start_block" in h else float(h["start"])
         en = sched_by_id[h["end_block"]]["end"] if "end_block" in h else float(h["end"])
+        th_name = h.get("theme") or ("electric_cobalt" if idx % 2 == 0 else "cloud_mist")
         headers.append({
-            "st": st, "en": en,
-            "line1": h["line1"], "line2": h["line2"],
-            "pill": h["pill"],
-            "compact_on_break": h.get("compact_on_break", True),
+            "st": st,
+            "en": en,
+            "theme_name": th_name,
+            "idx": idx,
+            "headline": h.get("headline"),
+            "line1": h.get("line1", ""),
+            "line2": h.get("line2", ""),
+            "pill": h.get("pill", ""),
+            "stat": h.get("stat"),
+            "sub": h.get("sub"),
         })
 
     cta_cfg = tl.get("cta", {})
-    cta_start = sched_by_id[cta_cfg["start_block"]]["start"] if "start_block" in cta_cfg else total_dur - 6.0
+    cta_start = sched_by_id[cta_cfg["start_block"]]["start"] if "start_block" in cta_cfg else max(0.0, total_dur - 5.0)
+    cta_theme_name = cta_cfg.get("theme", "cloud_mist")
 
-    # --- Drawing functions ---
-    def draw_context_pill(img, pill_label, x0=56, y0=215):
-        d = ImageDraw.Draw(img)
-        fp = fnt("extrabold", 25)
-        bb = d.textbbox((0, 0), pill_label, font=fp)
-        pw = bb[2] - bb[0]
-        pill_box = [x0, y0, x0 + 44 + pw + 26, y0 + 48]
-        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ld = ImageDraw.Draw(layer)
-        ld.rounded_rectangle(pill_box, radius=24, fill=GREEN_DEEP, outline=(255, 255, 255, 135), width=2)
-        ld.ellipse([x0 + 16, y0 + 16, x0 + 32, y0 + 32], fill=GREEN_BRIGHT)
-        img.alpha_composite(layer)
-        d = ImageDraw.Draw(img)
-        d.text((x0 + 44, y0 + 24), pill_label, font=fp, fill=WHITE, anchor="lm")
-
-    def draw_quote_box(img, line1, line2, pill_label):
-        draw_context_pill(img, pill_label, 56, 215)
-        d = ImageDraw.Draw(img)
-        x0, qy = 56, 281
-        fh = fnt("extrabold", 34)
-        b1 = d.textbbox((0, 0), line1, font=fh)
-        w1 = min(865, (b1[2] - b1[0]) + 42)
-        b2 = d.textbbox((0, 0), line2, font=fh)
-        w2 = min(865, (b2[2] - b2[0]) + 42)
-
-        q_size = 58
-        bar1_x = x0 + 54
-        bar1_box = [bar1_x, qy + 8, bar1_x + w1, qy + 68]
-        bar2_box = [bar1_x, qy + 72, bar1_x + w2, qy + 132]
-        q_box = [x0, qy, x0 + q_size, qy + q_size]
-
-        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        shd = ImageDraw.Draw(sh)
-        for bx in (bar1_box, bar2_box, q_box):
-            shd.rounded_rectangle([bx[0] + 3, bx[1] + 6, bx[2] + 3, bx[3] + 6], radius=12, fill=(0, 0, 0, 125))
-        sh = sh.filter(ImageFilter.GaussianBlur(7))
-        img.alpha_composite(sh)
-
-        bl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        bd = ImageDraw.Draw(bl)
-        bd.rounded_rectangle(bar1_box, radius=12, fill=WHITE_BOX)
-        bd.rounded_rectangle(bar2_box, radius=12, fill=WHITE_BOX)
-        bd.rounded_rectangle([bar2_box[0], bar2_box[1] + 10, bar2_box[0] + 7, bar2_box[3] - 10], radius=3, fill=GREEN_MAIN)
-        bd.rounded_rectangle(q_box, radius=14, fill=GREEN_MAIN, outline=WHITE, width=3)
-        img.alpha_composite(bl)
-
-        d = ImageDraw.Draw(img)
-        d.text((x0 + q_size // 2, qy + q_size // 2 + 12), "“", font=fnt("black", 54), fill=WHITE, anchor="mm")
-        d.text((bar1_x + 22, (bar1_box[1] + bar1_box[3]) // 2), line1, font=fh, fill=CHARCOAL, anchor="lm")
-        d.text((bar1_x + 22, (bar2_box[1] + bar2_box[3]) // 2), line2, font=fh, fill=GREEN_DEEP, anchor="lm")
-
-    def draw_karaoke_subtitle(img, phrase_words):
-        fsub = fnt("black", 50)
-        d = ImageDraw.Draw(img)
-        tokens = []
-        has_hl = False
-        for wd in phrase_words:
-            txt = wd["w"].upper()
-            clean = re.sub(r"[^A-Z0-9]", "", txt)
-            hl = clean in keywords
-            if hl:
-                has_hl = True
-            tokens.append((txt, hl))
-        if not has_hl and tokens:
-            tokens[-1] = (tokens[-1][0], True)
-
-        hl_cnt = 0
-        final_tokens = []
-        for txt, hl in tokens:
-            if hl and hl_cnt < 2:
-                final_tokens.append((txt, True))
-                hl_cnt += 1
-            else:
-                final_tokens.append((txt, False))
-
-        max_w, space_w = 840, 18
-        lines, cur_ln, cur_w = [], [], 0
-        for txt, hl in final_tokens:
-            bb = d.textbbox((0, 0), txt, font=fsub)
-            tw = (bb[2] - bb[0]) + (28 if hl else 0)
-            if cur_ln and cur_w + space_w + tw > max_w:
-                lines.append(cur_ln)
-                cur_ln, cur_w = [(txt, hl, tw)], tw
-            else:
-                cur_w = (cur_w + space_w + tw) if cur_ln else tw
-                cur_ln.append((txt, hl, tw))
-        if cur_ln:
-            lines.append(cur_ln)
-
-        line_h = 74
-        base_y = brand["video"]["safe_zone"]["y_subtitle_center"] - (len(lines) * line_h) // 2
-        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        shd = ImageDraw.Draw(sh)
-        pl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        pd = ImageDraw.Draw(pl)
-        cmds = []
-
-        for li, ln in enumerate(lines):
-            row_w = sum(x[2] for x in ln) + space_w * (len(ln) - 1)
-            x = (W - row_w) // 2
-            cy = base_y + li * line_h + line_h // 2
-            for txt, hl, tw in ln:
-                if hl:
-                    pbox = [x, cy - 33, x + tw, cy + 33]
-                    shd.rounded_rectangle([pbox[0] + 2, pbox[1] + 5, pbox[2] + 2, pbox[3] + 5], radius=16, fill=(0, 0, 0, 165))
-                    pd.rounded_rectangle(pbox, radius=16, fill=GREEN_PILL, outline=(255, 255, 255, 195), width=2)
-                    cmds.append((x + tw // 2, cy, txt, True))
-                else:
-                    shd.text((x + tw // 2 + 2, cy + 5), txt, font=fsub, fill=(0, 0, 0, 215), anchor="mm")
-                    cmds.append((x + tw // 2, cy, txt, False))
-                x += tw + space_w
-
-        sh = sh.filter(ImageFilter.GaussianBlur(6))
-        img.alpha_composite(sh)
-        img.alpha_composite(pl)
-        d = ImageDraw.Draw(img)
-        for cx, cy, txt, hl in cmds:
-            if hl:
-                d.text((cx, cy), txt, font=fsub, fill=WHITE, anchor="mm")
-            else:
-                d.text((cx, cy), txt, font=fsub, fill=WHITE, stroke_width=4, stroke_fill=(10, 18, 12, 230), anchor="mm")
-
-    def draw_cta_card(img):
-        scrim = Image.new("RGBA", (W, H), (6, 22, 12, 148))
-        img.alpha_composite(scrim)
-        cx = W // 2
-        cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        cd = ImageDraw.Draw(cl)
-        cd.rounded_rectangle([78, 455, W - 78, 1210], radius=36, fill=(255, 255, 255, 246), outline=GREEN_MAIN, width=6)
-        cd.rounded_rectangle([78, 455, W - 78, 568], radius=36, fill=GREEN_MAIN)
-        cd.rectangle([78, 520, W - 78, 568], fill=GREEN_MAIN)
-        img.alpha_composite(cl)
-
-        d = ImageDraw.Draw(img)
-        d.text((cx, 512), cta_cfg.get("kicker", "DOKUMENTASI PELATIHAN VOKASI"), font=fnt("extrabold", 29), fill=WHITE, anchor="mm")
-        d.text((cx, 648), cta_cfg.get("title", "PELATIHAN LAS"), font=fnt("black", 76), fill=CHARCOAL, anchor="mm")
-        d.text((cx, 728), brand["institution"].upper(), font=fnt("extrabold", 41), fill=GREEN_DEEP, anchor="mm")
-
-        pl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        pd = ImageDraw.Draw(pl)
-        pd.rounded_rectangle([140, 785, W - 140, 858], radius=36, fill=SOFT_MINT, outline=GREEN_MAIN, width=3)
-        pd.rounded_rectangle([126, 905, W - 126, 1002], radius=48, fill=GREEN_MAIN)
-        # @blkmagelang official social badge pill!
-        pd.rounded_rectangle([205, 1045, W - 205, 1110], radius=32, fill=(243, 244, 246, 255), outline=(209, 213, 219, 255), width=2)
-        img.alpha_composite(pl)
-
-        d = ImageDraw.Draw(img)
-        d.text((cx, 821), cta_cfg.get("period", "16 NOVEMBER – 17 DESEMBER 2026"), font=fnt("extrabold", 32), fill=GREEN_DEEP, anchor="mm")
-        d.text((cx, 954), cta_cfg.get("button", "SHARE & TAG TEMAN SEPERJUANGANMU!"), font=fnt("black", 31), fill=WHITE, anchor="mm")
-        ig = brand["social"]["instagram"]
-        d.text((cx, 1077), f"IG & TikTok:  {ig}", font=fnt("extrabold", 31), fill=GREEN_DEEP, anchor="mm")
-        d.text((cx, 1162), f"{brand['greeting']}  •  Skill Nyata & Siap Kerja", font=fnt("bold", 28), fill=(55, 65, 81, 255), anchor="mm")
-
-    # Collect all visual transition events
+    # Collect visual transition events (blocks, headers, Easing.out(Easing.exp) entrances, kinetic words)
     events = {0.0, round(total_dur, 3), round(cta_start, 3)}
     for blk in vp["schedule"]:
         events.add(round(blk["start"], 3))
@@ -264,14 +884,34 @@ def main():
     for h in headers:
         events.add(round(h["st"], 3))
         events.add(round(h["en"], 3))
+        for step in (0.05, 0.10, 0.16):
+            if h["st"] + step < h["en"]:
+                events.add(round(h["st"] + step, 3))
+    # CTA entrance + lightweight beat pulse steps
+    for step in (0.05, 0.10, 0.16, 0.22):
+        if cta_start + step < total_dur:
+            events.add(round(cta_start + step, 3))
+    if bpm > 0:
+        b_period = 60.0 / bpm
+        t_b = cta_start
+        while t_b < total_dur:
+            events.add(round(t_b, 3))
+            if t_b + 0.14 < total_dur:
+                events.add(round(t_b + 0.14, 3))
+            t_b += b_period
+
+    # Kinetic word-level events (useVoice)
     for ph in phrases:
         events.add(round(max(0.0, min(total_dur, ph["st"])), 3))
         events.add(round(max(0.0, min(total_dur, ph["et"])), 3))
+        for wd in ph["words"]:
+            events.add(round(max(0.0, min(total_dur, wd["st"])), 3))
+            events.add(round(max(0.0, min(total_dur, wd["et"])), 3))
 
     ts_sorted = sorted(events)
     clean_ts = [ts_sorted[0]]
     for t in ts_sorted[1:]:
-        if t - clean_ts[-1] >= 0.04:
+        if t - clean_ts[-1] >= 0.035:
             clean_ts.append(t)
     if clean_ts[-1] < total_dur:
         clean_ts[-1] = round(total_dur, 3)
@@ -288,49 +928,121 @@ def main():
                 return h
         return None
 
-    def get_phrase(t_mid):
+    def get_active_phrase_and_word(t_mid):
         for ph in phrases:
             if ph["st"] <= t_mid < ph["et"]:
-                return ph["words"]
-        return None
+                active_idx = -1
+                for wi, wd in enumerate(ph["words"]):
+                    if wd["st"] <= t_mid < wd["et"]:
+                        active_idx = wi
+                        break
+                    elif t_mid >= wd["et"]:
+                        active_idx = wi
+                return ph["words"], active_idx
+        return None, -1
 
+    doc_scrim_cache = {}
     ffconcat = ["ffconcat version 1.0"]
     cnt = 0
+
     for i in range(len(clean_ts) - 1):
         t0, t1 = clean_ts[i], clean_ts[i + 1]
         dur = t1 - t0
         t_mid = 0.5 * (t0 + t1)
 
-        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         blk = get_block(t_mid)
+        hdr = get_header(t_mid)
+        is_cta = t_mid >= cta_start
 
-        if t_mid >= cta_start:
-            draw_cta_card(img)
-        elif blk and blk["type"] == "music_break":
-            # CLEAN SCREEN during NO-VO music swell! Only sleek top-left emerald context pill!
-            lbl = blk.get("label") or f"{brand['institution_short'].upper()}  •  {brand['social']['instagram']}"
-            draw_context_pill(img, lbl, 56, 215)
+        if is_cta:
+            th_name = cta_theme_name
+            th_idx = 1
+        elif hdr:
+            th_name = hdr["theme_name"]
+            th_idx = hdr["idx"]
+        elif blk and blk.get("theme"):
+            th_name = blk["theme"]
+            th_idx = 0
         else:
-            hdr = get_header(t_mid)
-            if hdr:
-                draw_quote_box(img, hdr["line1"], hdr["line2"], hdr["pill"])
+            # Alternate by block index if no explicit header
+            th_idx = 0 if (blk and blk["id"] in ("hook", "brk_intro", "climax_intro", "brk_climax")) else 1
+            th_name = "electric_cobalt" if th_idx % 2 == 0 else "cloud_mist"
 
-        ph_w = get_phrase(t_mid)
-        if ph_w:
-            draw_karaoke_subtitle(img, ph_w)
+        theme = resolve_theme(brand, th_name, th_idx)
+        pulse = beat_phase(t_mid, bpm)
 
-        p = os.path.join(frames_dir, f"ov_{i:03d}.png")
+        if mode == "motion":
+            img = bg_factory.get_motion_bg(th_name, theme)
+            draw_theme_shape(img, theme, mode, pulse_scale=1.0 + 0.04 * pulse)
+        else:
+            img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            if th_name not in doc_scrim_cache:
+                doc_scrim_cache[th_name] = build_doc_edge_scrim(theme, top_y, bottom_y)
+            # Subtle edge gradient only when header/CTA/subtitle is shown; keep music_break ultra-clean
+            if is_cta or hdr or (blk and blk["type"] == "vo"):
+                img.alpha_composite(doc_scrim_cache[th_name])
+
+        if is_cta:
+            enter_u = min(1.0, max(0.0, (t_mid - cta_start) / 0.24))
+            draw_cta_card(img, cta_cfg, brand, theme, accents, fonts, sz, mode, enter_u=enter_u, pulse=pulse)
+        elif blk and blk["type"] == "music_break":
+            # Clean screen during NO-VO music swell: only sleek eyebrow pill inside safe zone!
+            lbl = blk.get("label") or f"{brand['institution_short']}  •  {brand['social']['instagram']}"
+            p_bg = rgba(accents["yellow"]) if theme.get("is_dark", True) else rgba(accents["coral_orange"])
+            p_fg = rgba(accents["yellow_text"]) if theme.get("is_dark", True) else rgba(accents["coral_text"])
+            draw_eyebrow_pill(
+                img,
+                lbl,
+                int(sz["padding_left"]),
+                top_y + 38,
+                fonts,
+                p_bg,
+                p_fg,
+                font_size=26,
+                max_right=int(sz["right_ui_limit_x"]),
+                pulse_scale=1.0 + 0.03 * pulse,
+            )
+        elif hdr:
+            enter_u = min(1.0, max(0.0, (t_mid - hdr["st"]) / 0.20))
+            draw_header_block(img, hdr, theme, accents, fonts, sz, mode, enter_u=enter_u, pulse=pulse)
+
+        # Kinetic subtitles (hidden automatically during music_break since words only exist in VO blocks)
+        ph_w, act_i = get_active_phrase_and_word(t_mid)
+        if ph_w and not is_cta:
+            draw_kinetic_subtitle(img, ph_w, act_i, theme, fonts, sz, mode)
+
+        # Optional footer contact strictly ABOVE bottom safe margin (default False!)
+        if show_footer:
+            draw_footer_contact(img, footer_text, theme, fonts, sz)
+
+        # Strict safe-zone clamp in documentary mode (Top 0-288 & Bottom 1500-1920 MUST be empty!)
+        if mode == "documentary":
+            arr = np.array(img)
+            arr[:top_y, :, :] = 0
+            arr[bottom_y:, :, :] = 0
+            img = Image.fromarray(arr, mode="RGBA")
+
+        # Preview-only safe-zone guide overlay (MUST be False on final render)
+        if show_guides:
+            draw_safe_zone_guides(img, sz, fonts)
+
+        p = os.path.join(frames_dir, f"ov_{i:04d}.png")
         img.save(p, compress_level=1)
-        ffconcat.append(f"file '{p}'")
+        p_ff = p.replace("\\", "/")
+        ffconcat.append(f"file '{p_ff}'")
         ffconcat.append(f"duration {dur:.4f}")
         cnt += 1
 
-    ffconcat.append(f"file '{os.path.join(frames_dir, f'ov_{cnt - 1:03d}.png')}'")
+    last_p = os.path.join(frames_dir, f"ov_{cnt - 1:04d}.png").replace("\\", "/")
+    ffconcat.append(f"file '{last_p}'")
     concat_path = os.path.join(args.out_dir, "ov_stream.ffconcat")
-    with open(concat_path, "w") as f:
+    with open(concat_path, "w", encoding="utf-8") as f:
         f.write("\n".join(ffconcat) + "\n")
 
-    print(f"SUCCESS! Generated {cnt} overlay states ({len(phrases)} karaoke phrases) -> {concat_path}")
+    print(
+        f"SUCCESS! Generated {cnt} overlay states ({len(phrases)} kinetic phrases, mode={mode}, "
+        f"guides={show_guides}, footer={show_footer}) -> {concat_path}"
+    )
 
 
 if __name__ == "__main__":

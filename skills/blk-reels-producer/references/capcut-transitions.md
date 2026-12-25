@@ -1,22 +1,28 @@
-# Katalog Variasi Transisi CapCut (`FFmpeg xfade`)
+# Katalog Transisi Cepat Reels Factory (`FFmpeg xfade`)
 
-Daftar transisi `xfade` terkurasi di FFmpeg 6.1+ yang terlihat modern, mulus, dan mirip template viral CapCut (menghindari efek norak seperti `pixelize`).
+Sesuai **BLK Magelang — Reels Design System (9:16 Portrait)**, transisi antar scene wajib **cepat dan tegas (`10–12 frame` di `60 fps`, yaitu `0.17s–0.20s`)** menggunakan `slide` atau `wipe` — **hindari crossfade lambat**.
 
-## Koreografi yang Direkomendasikan per Suasana Adegan
+## Koreografi Transisi Utama (Default)
 
-| Momen / Jenis Perpindahan | Transisi `xfade` Pilihan | Durasi Ideal | Efek Visual |
+| Momen / Jenis Perpindahan | Transisi `xfade` Pilihan | Durasi @ `60 fps` | Durasi @ `30 fps` (Draft) |
 | :--- | :--- | :--- | :--- |
-| **Masuk Jeda Musik / Beat Drop / Percikan Api** | `fadewhite` | `0.20s – 0.26s` | Kilatan flash putih-hangat (*CapCut White Flash*) |
-| **Pindah Angle Cepat (Aksi Bengkel / Gerinda)** | `hblur`, `hlwind`, `hrwind` | `0.24s – 0.30s` | Efek *whip-pan speed blur* yang dinamis |
-| **Pindah Tahapan Materi (Disiplin → APD → Fabrikasi)** | `slideleft`, `slideright`, `wipeleft`, `wiperight` | `0.28s – 0.35s` | Geseran tegas dan bersih ala template Reels modern |
-| **Highlight Klimaks (4K Welding / Reveal Utama)** | `zoomin`, `circleopen`, `radial` | `0.28s – 0.34s` | Efek *punch zoom-through* ke subjek utama |
-| **Alur Narasi Tenang (Evaluasi / Diskusi / Penutup)** | `smoothleft`, `smoothright`, `smoothup`, `dissolve` | `0.34s – 0.42s` | Transisi halus dan elegan ala dokumenter Humas |
+| **Ganti Tema Gelap (`Electric Cobalt`) ↔ Terang (`Cloud Mist`)** | `slideleft`, `slideright` | `10–12 frame` (`0.17s – 0.20s`) | `5–6 frame` (`0.17s – 0.20s`) |
+| **Pindah Tahapan Materi / Kejuruan** | `wipeleft`, `wiperight` | `10–12 frame` (`0.17s – 0.20s`) | `5–6 frame` (`0.17s – 0.20s`) |
+| **Masuk Highlight / Jeda Musik (`music_break`)** | `slideup`, `slidedown` (atau `slideleft`) | `10–12 frame` (`0.17s – 0.20s`) | `5–6 frame` (`0.17s – 0.20s`) |
+| **Aksi Cepat / Percikan Api (Opsional Tambahan)** | `hlwind`, `hrwind`, `hblur` | `10–12 frame` (`0.17s – 0.20s`) | `5–6 frame` (`0.17s – 0.20s`) |
 
-## Aturan Teknis `xfade` Tanpa Drift Frame
-1. Setiap klip ke-`i` harus dirender dengan **durasi bruto = durasi tampil + overlap transisi keluar** (`trans_dur`), dengan spesifikasi identik (`1080×1920`, `fps=30`, `settb=1/30`, `yuv420p`, `setsar=1`).
-2. Rumus offset tepat untuk rantai `xfade` ke-`i` (antara output kumulatif dan klip ke-`i+1`):
+> **Hindari:** `dissolve` atau `fade` lambat (`> 0.25s`) antar scene utama karena melemahkan ritme *pattern interrupt*.
+
+## Aturan Teknis `xfade` Tanpa Drift Frame (60 fps Final / 30 fps Draft)
+Misalkan $F \in \{60, 30\}$ adalah frame rate target:
+1. Setiap klip ke-`i` harus dirender dengan **durasi bruto = durasi tampil + overlap transisi keluar** (`trans_dur`), dengan spesifikasi identik (`1080×1920`, `fps=F`, `settb=1/F`, `yuv420p`, `setsar=1`).
+2. `trans_dur` dibulatkan ke kelipatan frame eksak:
+   $$d_i = \frac{\text{round}(t_d \cdot F)}{F}$$
+   Contoh di `60 fps`: `11 frame` → $d_i = 11/60 \approx 0.1833\text{s}$.
+3. Rumus offset tepat untuk rantai `xfade` ke-`i` (antara output kumulatif dan klip ke-`i+1`):
    $$\text{offset}_i = \sum_{k=0}^{i} L_k - \sum_{k=0}^{i} d_k$$
    di mana $L_k$ adalah durasi bruto klip ke-$k$ dan $d_k$ adalah durasi transisi keluar dari klip ke-$k$.
-3. Total durasi akhir video:
+4. Total durasi akhir video:
    $$T_{\text{total}} = \sum_{k=0}^{N-1} L_k - \sum_{k=0}^{N-2} d_k$$
    Selalu pastikan $T_{\text{total}}$ tepat sama dengan durasi `final_audio.mp3`!
+5. Untuk ekspor `1080×1920 @ 60 fps`, gunakan **H.264 High Level `4.2`** (`-profile:v high -level 4.2`).

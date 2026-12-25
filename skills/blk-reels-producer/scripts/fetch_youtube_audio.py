@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Download background music from YouTube via yt-dlp (with Drive/local fallback) and trim to peak window."""
 import argparse
+import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import numpy as np
 from scipy.io import wavfile
 
@@ -60,12 +62,16 @@ def main():
     raw_media = os.path.join(out_dir, "_raw_music_src")
 
     if args.url or args.query:
-        if not shutil.which("yt-dlp"):
+        yt_dlp_bin = shutil.which("yt-dlp")
+        if yt_dlp_bin:
+            cmd = [yt_dlp_bin]
+        elif importlib.util.find_spec("yt_dlp"):
+            cmd = [sys.executable, "-m", "yt_dlp"]
+        else:
             raise RuntimeError("yt-dlp is not installed. Run: pip install -U yt-dlp")
         target = args.url if args.url else f"ytsearch1:{args.query}"
         out_tmpl = raw_media + ".%(ext)s"
-        cmd = [
-            "yt-dlp",
+        cmd += [
             "--no-playlist",
             "--socket-timeout", "20",
             "--retries", "2",

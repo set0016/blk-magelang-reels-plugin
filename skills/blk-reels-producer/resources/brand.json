@@ -4,29 +4,142 @@
   "greeting": "Sobat Kompeten",
   "social": {
     "instagram": "@blkmagelang",
-    "tiktok": "@blkmagelang"
+    "tiktok": "@blkmagelang",
+    "whatsapp": "08987143888",
+    "footer_contact": "@blkmagelang • WA 08987143888"
   },
-  "palette": {
-    "green_main": [22, 163, 74, 255],
-    "green_deep": [13, 92, 46, 238],
-    "green_pill": [21, 128, 61, 250],
-    "green_bright": [34, 197, 94, 255],
-    "white": [255, 255, 255, 255],
-    "white_box": [255, 255, 255, 246],
-    "charcoal": [17, 24, 39, 255],
-    "soft_mint": [220, 252, 231, 255]
+  "themes": {
+    "electric_cobalt": {
+      "label": "Electric Cobalt",
+      "is_dark": true,
+      "spotlight": [59, 130, 246, 255],
+      "midtone": [29, 78, 216, 255],
+      "vignette": [30, 58, 138, 255],
+      "spotlight_center": [0.50, 0.38],
+      "midtone_stop": 0.48,
+      "halo": [147, 197, 253, 56],
+      "text_primary": [255, 255, 255, 255],
+      "text_secondary": [219, 234, 254, 255],
+      "badge_text": [30, 58, 138, 255],
+      "card_bg": [255, 255, 255, 26],
+      "card_border": [255, 255, 255, 56],
+      "card_shadow": [15, 23, 42, 95],
+      "kinetic_highlight": [250, 204, 21, 255],
+      "doc_scrim": [30, 58, 138, 185]
+    },
+    "cloud_mist": {
+      "label": "Cloud Mist",
+      "is_dark": false,
+      "spotlight": [248, 250, 252, 255],
+      "midtone": [238, 242, 246, 255],
+      "vignette": [220, 228, 238, 255],
+      "spotlight_center": [0.50, 0.42],
+      "midtone_stop": 0.52,
+      "arch": [37, 99, 235, 255],
+      "text_primary": [30, 58, 138, 255],
+      "text_accent": [29, 78, 216, 255],
+      "dark_card_text": [255, 255, 255, 255],
+      "card_bg": [255, 255, 255, 255],
+      "card_border": [30, 58, 138, 31],
+      "card_shadow": [30, 58, 138, 26],
+      "kinetic_highlight": [255, 107, 53, 255],
+      "doc_scrim": [238, 242, 246, 215]
+    },
+    "optional": {
+      "petrol_klasik": {
+        "label": "Petrol Klasik",
+        "is_dark": true,
+        "spotlight": [78, 133, 170, 255],
+        "midtone": [43, 77, 102, 255],
+        "vignette": [26, 49, 68, 255],
+        "spotlight_center": [0.50, 0.38],
+        "midtone_stop": 0.48,
+        "halo": [244, 242, 234, 48],
+        "text_primary": [244, 242, 234, 255],
+        "text_secondary": [222, 232, 238, 255],
+        "badge_text": [26, 49, 68, 255],
+        "card_bg": [244, 242, 234, 26],
+        "card_border": [244, 242, 234, 58],
+        "card_shadow": [15, 23, 42, 95],
+        "kinetic_highlight": [200, 122, 75, 255],
+        "doc_scrim": [26, 49, 68, 190]
+      },
+      "krem_klasik": {
+        "label": "Krem Klasik",
+        "is_dark": false,
+        "spotlight": [250, 248, 243, 255],
+        "midtone": [237, 234, 226, 255],
+        "vignette": [207, 194, 173, 255],
+        "spotlight_center": [0.50, 0.42],
+        "midtone_stop": 0.52,
+        "arch": [43, 77, 102, 255],
+        "text_primary": [43, 77, 102, 255],
+        "text_accent": [200, 122, 75, 255],
+        "dark_card_text": [250, 248, 243, 255],
+        "card_bg": [250, 248, 243, 255],
+        "card_border": [43, 77, 102, 34],
+        "card_shadow": [43, 77, 102, 26],
+        "kinetic_highlight": [200, 122, 75, 255],
+        "doc_scrim": [237, 234, 226, 215]
+      }
+    }
+  },
+  "accents": {
+    "yellow": [250, 204, 21, 255],
+    "yellow_text": [30, 58, 138, 255],
+    "coral_orange": [255, 107, 53, 255],
+    "coral_text": [255, 255, 255, 255],
+    "noise_opacity": 0.04
   },
   "video": {
     "width": 1080,
     "height": 1920,
-    "fps": 30,
+    "fps": 60,
+    "fps_draft": 30,
     "color_standard": "bt709",
     "safe_zone": {
-      "x_min": 56,
-      "x_max": 930,
-      "y_header": 215,
-      "y_subtitle_center": 1365
+      "top_px": 288,
+      "bottom_margin_px": 420,
+      "bottom_y": 1500,
+      "active_height_px": 1212,
+      "padding_left": 80,
+      "padding_right": 110,
+      "max_width": 840,
+      "right_ui_limit_x": 940,
+      "right_ui_start_y": 960,
+      "y_subtitle_center": 1335,
+      "y_footer_contact": 1468
+    },
+    "schema_defaults": {
+      "showSafeZoneGuides": false,
+      "showFooterContact": false
     }
+  },
+  "typography": {
+    "display_family": "Plus Jakarta Sans",
+    "display_weights": [800, 700],
+    "display_letter_spacing_em": -0.03,
+    "display_line_height": 1.05,
+    "label_family": "Space Grotesk",
+    "label_weights": [700],
+    "label_uppercase": true,
+    "label_letter_spacing_em": 0.08,
+    "scales": {
+      "eyebrow": [28, 34],
+      "headline": [84, 112],
+      "stat": [96, 136],
+      "body": [38, 46]
+    },
+    "headline_max_lines": 2,
+    "headline_max_words": 4
+  },
+  "animation": {
+    "easing": "Easing.out(Easing.exp)",
+    "beat_scale": [1.0, 1.05],
+    "beat_rotation_deg": 1.5,
+    "transition_frames_60fps": [10, 12],
+    "transitions": ["slideleft", "slideright", "wipeleft", "wiperight"],
+    "theme_alternate_sec": [3, 5]
   },
   "voiceover": {
     "model": "gemini-3.8-flash-tts",
@@ -48,9 +161,19 @@
     "fade_out_sec": 1.60
   },
   "fonts": {
-    "black": "/usr/share/fonts/truetype/montserrat/Montserrat-Black.ttf",
-    "extrabold": "/usr/share/fonts/truetype/montserrat/Montserrat-ExtraBold.ttf",
-    "bold": "/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf",
-    "semibold": "/usr/share/fonts/truetype/montserrat/Montserrat-SemiBold.ttf"
+    "display_extrabold": [
+      "PlusJakartaSans-ExtraBold.ttf",
+      "/usr/share/fonts/truetype/plus-jakarta-sans/PlusJakartaSans-ExtraBold.ttf",
+      "/usr/share/fonts/truetype/jakarta/PlusJakartaSans-ExtraBold.ttf"
+    ],
+    "display_bold": [
+      "PlusJakartaSans-Bold.ttf",
+      "/usr/share/fonts/truetype/plus-jakarta-sans/PlusJakartaSans-Bold.ttf",
+      "/usr/share/fonts/truetype/jakarta/PlusJakartaSans-Bold.ttf"
+    ],
+    "label_bold": [
+      "SpaceGrotesk-Bold.ttf",
+      "/usr/share/fonts/truetype/space-grotesk/SpaceGrotesk-Bold.ttf"
+    ]
   }
 }

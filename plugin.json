@@ -2,12 +2,12 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "blk-magelang-reels",
   "displayName": "BLK Kabupaten Magelang Reels Producer",
-  "version": "1.1.0",
-  "description": "Plugin Antigravity untuk memproduksi video Instagram Reels & TikTok BLK Kabupaten Magelang (@blkmagelang) bergaya Humas Pemda DIY (hijau-putih, sapaan Sobat Kompeten), lengkap dengan audio YouTube via yt-dlp, variasi transisi CapCut (FFmpeg xfade), dan voiceover host perempuan Indonesia berjeda musik.",
+  "version": "1.2.0",
+  "description": "Plugin Antigravity untuk memproduksi video Instagram Reels & TikTok BLK Kabupaten Magelang (@blkmagelang) dengan Design System 9:16 (Electric Cobalt & Cloud Mist 3-zone radial gradient, tipografi kinetik Plus Jakarta Sans & Space Grotesk, safe zone ketat IG Reels), audio YouTube via yt-dlp, transisi cepat slide/wipe 60fps (FFmpeg xfade), dan voiceover host perempuan Indonesia berjeda musik dB-domain S-curve.",
   "suggestedPrompts": [
-    "Buatkan Reels dokumentasi pelatihan las BLK Kabupaten Magelang dari folder Drive Las/ pakai lagu YouTube ini",
-    "Buat video Reels 1 menit gaya Humas DIY untuk pelatihan otomotif BLK Magelang dengan jeda musik dan transisi CapCut",
-    "Susun 5 ide naskah Reels & TikTok @blkmagelang bergaya Humas Pemda DIY untuk pendaftaran gelombang baru"
+    "Buatkan Reels dokumentasi pelatihan las BLK Kabupaten Magelang dari folder Drive Las/ pakai Design System Electric Cobalt & Cloud Mist",
+    "Buat video Reels 60 fps dengan tipografi kinetik dan transisi slide/wipe untuk pendaftaran gelombang baru @blkmagelang",
+    "Susun 5 ide naskah Reels & TikTok @blkmagelang (Sobat Kompeten) dengan pola selang-seling tema Gelap-Terang dan headline maksimal 2 baris"
   ],
   "category": [
     "Content Creation",
@@ -23,7 +23,10 @@
     "blk-magelang",
     "reels",
     "tiktok",
-    "humas-diy",
+    "design-system",
+    "electric-cobalt",
+    "cloud-mist",
+    "kinetic-typography",
     "yt-dlp",
     "ffmpeg",
     "xfade",
