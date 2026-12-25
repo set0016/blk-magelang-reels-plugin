@@ -35,7 +35,7 @@ Place `PlusJakartaSans-ExtraBold.ttf`, `PlusJakartaSans-Bold.ttf`, and `SpaceGro
 
 Read [references/design-system.md](./references/design-system.md) for the mandatory visual specification, [references/humas-diy-playbook.md](./references/humas-diy-playbook.md) for copywriting/hook formulas, and [references/capcut-transitions.md](./references/capcut-transitions.md) for fast `slide`/`wipe` transition choreography before designing `timeline.json`.
 
-### Quick 1-Command Production (`produce_reels.py`, `v1.7.0`)
+### Quick 1-Command Production (`produce_reels.py`, `v1.8.0`)
 After authoring `timeline.json`, run the entire pipeline + preflight validator + automated verification (`ffprobe`, `+faststart`, `ebur128`, safe-zone pixel audit, cross-frame BT.709 color uniformity std-dev, and 12-frame `verify_sheet.jpg`) in one command (add `--clean-work` to remove intermediate `segments`/`chunks` after `PASS`):
 ```bash
 python scripts/produce_reels.py --timeline ./blk_work/timeline.json --clips-meta ./blk_work/clips/meta.json --bgm ./blk_work/bgm.wav --work-dir ./blk_work --target-dur 60 --vocal-bgm --transition-sfx --fps 60 --hwaccel auto --out ./Reels_BLK_Magelang.mp4
@@ -95,7 +95,7 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
    # Final render (guides MUST be off! edge_scrim is False by default)
    python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --mode documentary --no-safe-zone-guides --out-dir ./blk_work/overlays
    ```
-2. Assemble normalized portrait segments with **BT.709 TV-range normalization + 6-metric percentile/WB/SAT convergence + per-panel collage normalization + head-safe `0.30` crop + consistent warm editorial cinema film grade**, native `"fit": "collage"`/`"framed"` & `"trim_top_px"`, CUDA decode fallback, auto GPU encode (`--hwaccel auto`: NVENC → QSV → AMF → `libx264`), and parallel auto-chunked `slide`/`wipe` `xfade` transitions:
+2. Assemble normalized portrait segments with **BT.709 TV-range normalization + 6-metric percentile/WB/SAT convergence + per-panel collage normalization + head-safe `0.30` crop + consistent warm editorial cinema film grade**, native `"fit": "collage"`/`"framed"` & `"trim_top_px"`, **full NVIDIA CUDA+NVENC pipeline** (`-hwaccel cuda` across Stage A/B/C + zero-copy `overlay_cuda` → `h264_nvenc` with `bt709` bitstream metadata + 4 parallel NVENC workers + automatic CPU fallback), and parallel auto-chunked `slide`/`wipe` `xfade` transitions (tip for GTX 10-series: pin FFmpeg `7.1.1`):
    ```bash
    # Draft (30 fps)
    python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays_preview/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --draft --hwaccel auto --out ./Reels_BLK_Magelang_draft.mp4

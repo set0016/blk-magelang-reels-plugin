@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.7.0.
+"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.8.0.
 
 Key upgrades:
-- Zero "blontang-blontang" multi-camera matching: range/matrix normalized to BT.709 TV range
-  BEFORE signalstats & lutyuv, 6-metric percentile+WB+sat convergence (YLOW/YAVG/YHIGH/UAVG/VAVG/SATAVG),
-  cohesive warm-editorial cinema tint, and per-panel NumPy normalization inside 2-3 photo collages
-- Head-safe upper-third cover crop (v_bias=0.30) instead of vertical center 0.50
-- Hardware CUDA decode (-hwaccel cuda) when supported + automatic per-clip CPU fallback
-- Full GPU encode Stage A/B/C (NVENC -> QSV -> AMF -> libx264) + parallel Stage B chunks (2 workers)
-- Native 2- or 3-photo/video full-screen landscape collage ("fit": "collage", "extra_clip_ids": [...]),
-  PIL pre-composed "fit": "framed" with "frame_y", "trim_top_px", zero-drift tpad
+- Full NVIDIA GPU offload: CUDA decode (-hwaccel cuda) across Stage A, B, and Stage C +
+  zero-copy overlay_cuda (yuva420p) -> h264_nvenc (no PCIe download, bt709 via h264_metadata) +
+  automatic safe CPU fallback on every stage
+- Merged single-pass BT.709 TV-range scale on standard cover clips (eliminates redundant swscale)
+- 4 parallel NVENC workers on Stage A + 2 parallel Stage B chunk workers
+- Zero "blontang-blontang" multi-camera matching: BT.709 TV range before signalstats & lutyuv,
+  6-metric percentile+WB+sat convergence, warm-editorial cinema tint, per-panel collage normalization
+- Head-safe upper-third cover crop (v_bias=0.30), 2-3 photo landscape collage, framed & trim_top_px
 """
 import argparse
 import concurrent.futures
@@ -138,12 +138,35 @@ def detect_h264_encoder(requested: str = "auto") -> str:
     return "libx264"
 
 
-def encoder_args(enc: str, quality: str = "seg", level: str = "4.2") -> list:
+def detect_cuda_overlay(enc: str) -> bool:
+    """Probe zero-copy overlay_cuda (yuva420p) -> h264_nvenc with bt709 bitstream metadata."""
+    if enc != "h264_nvenc":
+        return False
+    r = subprocess.run([
+        "ffmpeg", "-v", "error",
+        "-init_hw_device", "cuda=cu:0", "-filter_hw_device", "cu",
+        "-f", "lavfi", "-i", "color=c=blue:s=320x180:d=0.2:r=60",
+        "-f", "lavfi", "-i", "color=c=red@0.5:s=320x180:d=0.2:r=60,format=rgba",
+        "-filter_complex",
+        "[0:v]format=yuv420p,hwupload_cuda[bg];"
+        "[1:v]format=rgba,fade=t=in:st=0:d=0.1:alpha=1,format=yuva420p,hwupload_cuda[ov];"
+        "[bg][ov]overlay_cuda=0:0:shortest=1[out]",
+        "-map", "[out]",
+        "-c:v", "h264_nvenc", "-profile:v", "high", "-level", "4.2",
+        "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0",
+        "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+        "-f", "null", "-",
+    ], capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def encoder_args(enc: str, quality: str = "seg", level: str = "4.2", cuda_frames: bool = False) -> list:
     if enc == "h264_nvenc":
+        pix = [] if cuda_frames else ["-pix_fmt", "yuv420p"]
         if quality == "final":
-            return ["-c:v", "h264_nvenc", "-profile:v", "high", "-level", level, "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-pix_fmt", "yuv420p"]
+            return ["-c:v", "h264_nvenc", "-profile:v", "high", "-level", level, "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0", *pix]
         cq = "19" if quality == "seg" else "18"
-        return ["-c:v", "h264_nvenc", "-preset", "p3", "-rc", "vbr", "-cq", cq, "-b:v", "0", "-pix_fmt", "yuv420p"]
+        return ["-c:v", "h264_nvenc", "-preset", "p3", "-rc", "vbr", "-cq", cq, "-b:v", "0", *pix]
     if enc == "h264_qsv":
         if quality == "final":
             return ["-c:v", "h264_qsv", "-profile:v", "high", "-level", level, "-preset", "faster", "-global_quality", "19", "-look_ahead", "0", "-pix_fmt", "nv12"]
@@ -159,7 +182,10 @@ def encoder_args(enc: str, quality: str = "seg", level: str = "4.2") -> list:
     return ["-c:v", "libx264", "-preset", "fast", "-crf", crf, "-pix_fmt", "yuv420p"]
 
 
-def bt709_args(enc: str) -> list:
+def bt709_args(enc: str, cuda_frames: bool = False) -> list:
+    if cuda_frames and enc == "h264_nvenc":
+        # Avoid -color_primaries/-colorspace output options on CUDA frames (triggers CPU auto_scale error on FFmpeg 7.1)
+        return ["-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"]
     args = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
     if enc != "libx264":
         args += ["-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"]
@@ -376,6 +402,7 @@ def build_color_filters(
     use_norm: bool,
     is_image: bool = False,
     fast_yuv: bool = True,
+    skip_range_scale: bool = False,
 ):
     filters = []
     notes = []
@@ -385,22 +412,28 @@ def build_color_filters(
         "wb_u": 0.0, "wb_v": 0.0, "sat_mult": 1.0,
     }
 
+    has_hdr_or_2020 = False
     if use_norm and not is_image:
         cinfo = probe_color_info(src_path)
         is_hdr = cinfo["transfer"] in ("arib-std-b67", "smpte2084")
         is_bt2020 = "bt2020" in cinfo["space"] or "bt2020" in cinfo["primaries"]
         if is_hdr:
+            has_hdr_or_2020 = True
             filters.append(
                 "zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable,"
                 "zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p"
             )
             notes.append("hdr->bt709")
         elif is_bt2020:
+            has_hdr_or_2020 = True
             filters.append("colorspace=all=bt709:fast=1")
             notes.append("bt2020->bt709")
 
-    # ALWAYS normalize range & matrix to BT.709 TV range BEFORE lutyuv (fixes full-range JPG vs TV-range MOV!)
-    filters.append("scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p")
+    # ALWAYS normalize range & matrix to BT.709 TV range BEFORE lutyuv (skip duplicate scale when merged upstream)
+    if skip_range_scale and not has_hdr_or_2020:
+        filters.append("format=yuv420p")
+    else:
+        filters.append("scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p")
 
     if use_norm:
         st = measure_clip_color_stats(src_path, src_ss, dur, is_image=is_image)
@@ -619,10 +652,13 @@ def main():
 
     sample_vid = next((s["src"] for s in segments if not s["is_image"] and os.path.isfile(s["src"])), None)
     hw_dec = detect_hw_decoder(args.hwaccel, sample_vid)
+    use_cuda_overlay = detect_cuda_overlay(final_enc)
+    workers = 4 if fast_enc == "h264_nvenc" else (3 if fast_enc != "libx264" else 4)
 
     print(
         f"Rendering {len(segments)} clips @ {fps} fps "
         f"(hw_dec={hw_dec or 'cpu'}, stage_enc={fast_enc}, final_enc={final_enc}, "
+        f"overlay={'cuda' if use_cuda_overlay else 'cpu'}, workers={workers}, "
         f"grade={'yuv-fast' if fast_yuv else 'rgb'}, auto_norm={use_norm})...",
         flush=True,
     )
@@ -742,7 +778,7 @@ def main():
             fg_note = "cover"
             color_filters, note = build_color_filters(
                 seg["src"], seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
-                is_image=seg["is_image"], fast_yuv=fast_yuv,
+                is_image=seg["is_image"], fast_yuv=fast_yuv, skip_range_scale=True,
             )
             pre_grade_chain = ",".join(color_filters)
             inp = (
@@ -751,7 +787,7 @@ def main():
                 else ["-ss", f"{seg['src_ss']:.3f}", "-t", f"{dur + 0.8:.3f}", "-i", seg["src"]]
             )
             vf_str = (
-                f"{pre_trim}scale=1080:1920:force_original_aspect_ratio=increase:flags=fast_bilinear,"
+                f"{pre_trim}scale=1080:1920:force_original_aspect_ratio=increase:in_range=auto:out_range=tv:out_color_matrix=bt709:flags=fast_bilinear,"
                 f"crop=1080:1920:trunc((iw-1080)*{cx:.3f}/2)*2:trunc((ih-1920)*0.30/2)*2,"
                 f"setsar=1,{pre_grade_chain},{post_fps_zoom}"
             )
@@ -779,37 +815,86 @@ def main():
         print(f"  OK seg_{seg['idx']:02d} ({seg['cid']}, {seg['n_frames']}f, {fg_note}{trim_tag}) [{note}]", flush=True)
         return seg["idx"], out_seg
 
-    workers = 3 if fast_enc != "libx264" else 4
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
         done = sorted(ex.map(render_seg, segments))
 
     seg_paths = [p for _, p in done]
     cs = max(2, int(args.chunk_size))
     use_chunking = len(segments) > cs
+    vid_dec = ["-hwaccel", hw_dec] if hw_dec == "cuda" else []
 
-    if not use_chunking:
-        inputs = []
-        fc = []
-        for i, seg_path in done:
-            inputs += ["-i", seg_path]
-            fc.append(f"[{i}:v]settb=1/{fps},fps={fps},format=yuv420p[s{i}]")
-        ov_idx = len(done)
-        aud_idx = len(done) + 1
-        inputs += ["-f", "concat", "-safe", "0", "-i", args.ov_concat, "-i", args.audio]
+    def build_final_graph(with_hw_dec: bool, with_cuda_ov: bool):
+        f_inputs = []
+        f_fc = []
+        dec_prefix = ["-hwaccel", hw_dec] if (with_hw_dec and hw_dec == "cuda") else []
+        if not use_chunking:
+            for i, seg_path in done:
+                f_inputs += [*dec_prefix, "-i", seg_path]
+                f_fc.append(f"[{i}:v]settb=1/{fps},fps={fps},format=yuv420p[s{i}]")
+            ov_i = len(done)
+            aud_i = len(done) + 1
+            f_inputs += ["-f", "concat", "-safe", "0", "-i", args.ov_concat, "-i", args.audio]
 
-        cur_lbl = "[s0]"
-        cum_dur = segments[0]["gross_dur"]
-        for i in range(len(done) - 1):
-            d_i = segments[i]["trans_dur"]
-            tr_type = segments[i]["transition"]
-            offset = max(0.0, cum_dur - d_i)
-            next_lbl = f"[xf{i}]"
-            fc.append(f"{cur_lbl}[s{i + 1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
-            cum_dur = offset + segments[i + 1]["gross_dur"]
-            cur_lbl = next_lbl
-    else:
+            c_lbl = "[s0]"
+            c_dur = segments[0]["gross_dur"]
+            for i in range(len(done) - 1):
+                d_i = segments[i]["trans_dur"]
+                tr_type = segments[i]["transition"]
+                offset = max(0.0, c_dur - d_i)
+                next_lbl = f"[xf{i}]"
+                f_fc.append(f"{c_lbl}[s{i + 1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
+                c_dur = offset + segments[i + 1]["gross_dur"]
+                c_lbl = next_lbl
+        else:
+            for ci, info in enumerate(chunk_infos):
+                f_inputs += [*dec_prefix, "-i", info["path"]]
+                f_fc.append(f"[{ci}:v]settb=1/{fps},fps={fps},format=yuv420p[c{ci}]")
+            ov_i = len(chunk_infos)
+            aud_i = len(chunk_infos) + 1
+            f_inputs += ["-f", "concat", "-safe", "0", "-i", args.ov_concat, "-i", args.audio]
+
+            c_lbl = "[c0]"
+            c_dur = chunk_infos[0]["dur"]
+            for ci in range(len(chunk_infos) - 1):
+                d_i = chunk_infos[ci]["trans_dur"]
+                tr_type = chunk_infos[ci]["transition"]
+                offset = max(0.0, c_dur - d_i)
+                next_lbl = f"[cxf{ci}]"
+                f_fc.append(f"{c_lbl}[c{ci+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
+                c_dur = offset + chunk_infos[ci + 1]["dur"]
+                c_lbl = next_lbl
+
+        fo_st = max(0.0, total_dur - 0.50)
+        if with_cuda_ov:
+            f_fc.append(
+                f"{c_lbl}tpad=stop_mode=clone:stop_duration=0.25,"
+                f"fade=t=in:st=0:d=0.20:color=black,"
+                f"fade=t=out:st={fo_st:.3f}:d=0.50:color=black,"
+                f"format=yuv420p,hwupload_cuda[base_cu]"
+            )
+            f_fc.append(
+                f"[{ov_i}:v]fps={fps},format=rgba,"
+                f"fade=t=in:st=0:d=0.20:alpha=1,"
+                f"fade=t=out:st={fo_st:.3f}:d=0.50:alpha=1,"
+                f"format=yuva420p,hwupload_cuda[ov_cu]"
+            )
+            f_fc.append("[base_cu][ov_cu]overlay_cuda=0:0:shortest=1[vfinal]")
+        else:
+            f_pix = "nv12" if final_enc == "h264_qsv" else "yuv420p"
+            f_fc.append(f"[{ov_i}:v]fps={fps},format=rgba[ov]")
+            f_fc.append(
+                f"{c_lbl}[ov]overlay=0:0:shortest=1,"
+                f"tpad=stop_mode=clone:stop_duration=0.25,"
+                f"fade=t=in:st=0:d=0.20:color=black,"
+                f"fade=t=out:st={fo_st:.3f}:d=0.50:color=black,"
+                f"format={f_pix}[vfinal]"
+            )
+        return f_inputs, ";".join(f_fc), aud_i, c_dur
+
+    chunk_infos = []
+    if use_chunking:
         chunks = [segments[i:i + cs] for i in range(0, len(segments), cs)]
-        print(f"Auto-chunking {len(segments)} clips into {len(chunks)} parallel xfade groups (chunk_size={cs}, workers=2, enc={fast_enc})...", flush=True)
+        print(f"Auto-chunking {len(segments)} clips into {len(chunks)} parallel xfade groups (chunk_size={cs}, workers=2, hw_dec={hw_dec or 'cpu'}, enc={fast_enc})...", flush=True)
 
         def render_chunk(ci_ch):
             ci, ch = ci_ch
@@ -818,30 +903,43 @@ def main():
                 run_ffmpeg(["ffmpeg", "-y", "-i", seg_paths[ch[0]["idx"]], "-c", "copy", out_ch], f"Chunk {ci}")
                 ch_dur = ch[0]["gross_dur"]
             else:
-                c_inputs = []
-                c_fc = []
-                for local_i, s in enumerate(ch):
-                    c_inputs += ["-i", seg_paths[s["idx"]]]
-                    c_fc.append(f"[{local_i}:v]settb=1/{fps},fps={fps},format=yuv420p[s{local_i}]")
-                c_cur = "[s0]"
-                c_cum = ch[0]["gross_dur"]
-                for local_i in range(len(ch) - 1):
-                    d_i = ch[local_i]["trans_dur"]
-                    tr_type = ch[local_i]["transition"]
-                    offset = max(0.0, c_cum - d_i)
-                    c_next = f"[xf{local_i}]"
-                    c_fc.append(f"{c_cur}[s{local_i+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{c_next}")
-                    c_cum = offset + ch[local_i + 1]["gross_dur"]
-                    c_cur = c_next
-                run_ffmpeg([
-                    "ffmpeg", "-y", *c_inputs,
-                    "-filter_complex", ";".join(c_fc),
-                    "-map", c_cur,
-                    *encoder_args(fast_enc, "chunk", h264_level),
-                    "-r", str(fps), "-video_track_timescale", str(fps),
-                    *bt709_args(fast_enc),
-                    "-an", out_ch,
-                ], f"Chunk {ci}")
+                def build_chunk_cmd(use_dec: bool):
+                    c_inputs = []
+                    c_fc = []
+                    dp = vid_dec if use_dec else []
+                    for local_i, s in enumerate(ch):
+                        c_inputs += [*dp, "-i", seg_paths[s["idx"]]]
+                        c_fc.append(f"[{local_i}:v]settb=1/{fps},fps={fps},format=yuv420p[s{local_i}]")
+                    c_cur = "[s0]"
+                    c_cum = ch[0]["gross_dur"]
+                    for local_i in range(len(ch) - 1):
+                        d_i = ch[local_i]["trans_dur"]
+                        tr_type = ch[local_i]["transition"]
+                        offset = max(0.0, c_cum - d_i)
+                        c_next = f"[xf{local_i}]"
+                        c_fc.append(f"{c_cur}[s{local_i+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{c_next}")
+                        c_cum = offset + ch[local_i + 1]["gross_dur"]
+                        c_cur = c_next
+                    return [
+                        "ffmpeg", "-y", *c_inputs,
+                        "-filter_complex", ";".join(c_fc),
+                        "-map", c_cur,
+                        *encoder_args(fast_enc, "chunk", h264_level),
+                        "-r", str(fps), "-video_track_timescale", str(fps),
+                        *bt709_args(fast_enc),
+                        "-an", out_ch,
+                    ], c_cum
+
+                cmd_ch, c_cum = build_chunk_cmd(bool(vid_dec))
+                try:
+                    run_ffmpeg(cmd_ch, f"Chunk {ci}")
+                except RuntimeError:
+                    if vid_dec:
+                        print(f"  [hwdec fallback] chunk_{ci:02d}: retrying with CPU decode", flush=True)
+                        cmd_ch_cpu, c_cum = build_chunk_cmd(False)
+                        run_ffmpeg(cmd_ch_cpu, f"Chunk {ci} CPU-dec")
+                    else:
+                        raise
                 ch_dur = probe_dur(out_ch)
                 print(f"  Chunk {ci:02d}: {len(ch)} clips -> {ch_dur:.3f}s (expected ~{c_cum:.3f}s)", flush=True)
             last_seg = ch[-1]
@@ -855,63 +953,68 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as cex:
             chunk_infos = [info for _, info in sorted(cex.map(render_chunk, enumerate(chunks)))]
 
-        inputs = []
-        fc = []
-        for ci, info in enumerate(chunk_infos):
-            inputs += ["-i", info["path"]]
-            fc.append(f"[{ci}:v]settb=1/{fps},fps={fps},format=yuv420p[c{ci}]")
-        ov_idx = len(chunk_infos)
-        aud_idx = len(chunk_infos) + 1
-        inputs += ["-f", "concat", "-safe", "0", "-i", args.ov_concat, "-i", args.audio]
-
-        cur_lbl = "[c0]"
-        cum_dur = chunk_infos[0]["dur"]
+        c_cum_b = chunk_infos[0]["dur"]
         for ci in range(len(chunk_infos) - 1):
             d_i = chunk_infos[ci]["trans_dur"]
             tr_type = chunk_infos[ci]["transition"]
-            offset = max(0.0, cum_dur - d_i)
-            next_lbl = f"[cxf{ci}]"
-            fc.append(f"{cur_lbl}[c{ci+1}]xfade=transition={tr_type}:duration={d_i:.4f}:offset={offset:.4f}{next_lbl}")
+            offset = max(0.0, c_cum_b - d_i)
             print(f"  Boundary xfade {ci}->{ci+1}: {tr_type} dur={d_i:.4f}s @ offset={offset:.3f}s", flush=True)
-            cum_dur = offset + chunk_infos[ci + 1]["dur"]
-            cur_lbl = next_lbl
+            c_cum_b = offset + chunk_infos[ci + 1]["dur"]
 
-    fade_out_st = max(0.0, total_dur - 0.50)
-    final_pix = "nv12" if final_enc == "h264_qsv" else "yuv420p"
-    fc.append(f"[{ov_idx}:v]fps={fps},format=rgba[ov]")
-    fc.append(
-        f"{cur_lbl}[ov]overlay=0:0:shortest=1,"
-        f"tpad=stop_mode=clone:stop_duration=0.25,"
-        f"fade=t=in:st=0:d=0.20:color=black,"
-        f"fade=t=out:st={fade_out_st:.3f}:d=0.50:color=black,"
-        f"format={final_pix}[vfinal]"
-    )
+    def make_final_cmd(with_hw_dec: bool, with_cuda_ov: bool):
+        f_inputs, fc_s, aud_i, c_dur = build_final_graph(with_hw_dec, with_cuda_ov)
+        hw_init = ["-init_hw_device", "cuda=cu:0", "-filter_hw_device", "cu"] if with_cuda_ov else []
+        return [
+            "ffmpeg", "-y", *hw_init, *f_inputs,
+            "-filter_complex", fc_s,
+            "-map", "[vfinal]",
+            "-map", f"{aud_i}:a",
+            *encoder_args(final_enc, "final", h264_level, cuda_frames=with_cuda_ov),
+            *bt709_args(final_enc, cuda_frames=with_cuda_ov),
+            "-r", str(fps),
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-movflags", "+faststart",
+            "-t", f"{total_dur:.3f}",
+            args.out,
+        ], fc_s, c_dur
 
-    fc_str = ";".join(fc)
+    cmd_final, fc_str, cum_dur = make_final_cmd(bool(vid_dec), use_cuda_overlay)
     fc_log = os.path.join(work_dir, "filter_complex.txt")
     with open(fc_log, "w", encoding="utf-8") as f:
         f.write(fc_str)
 
-    cmd_final = [
-        "ffmpeg", "-y", *inputs,
-        "-filter_complex", fc_str,
-        "-map", "[vfinal]",
-        "-map", f"{aud_idx}:a",
-        *encoder_args(final_enc, "final", h264_level),
-        *bt709_args(final_enc),
-        "-r", str(fps),
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-        "-movflags", "+faststart",
-        "-t", f"{total_dur:.3f}",
-        args.out,
-    ]
-
     print(
-        f"Final composite @ {fps} fps (enc={final_enc}, H.264 High {h264_level}, "
-        f"expected ~{cum_dur:.2f}s -> trimmed {total_dur:.2f}s)...",
+        f"Final composite @ {fps} fps (enc={final_enc}, overlay={'cuda' if use_cuda_overlay else 'cpu'}, "
+        f"hw_dec={hw_dec or 'cpu'}, H.264 High {h264_level}, expected ~{cum_dur:.2f}s -> trimmed {total_dur:.2f}s)...",
         flush=True,
     )
-    run_ffmpeg(cmd_final, "Final composite")
+    try:
+        run_ffmpeg(cmd_final, "Final composite")
+    except RuntimeError:
+        if use_cuda_overlay:
+            print("  [overlay_cuda fallback] retrying Stage C with CPU overlay", flush=True)
+            try:
+                cmd_fb, fc_fb, _ = make_final_cmd(bool(vid_dec), False)
+                with open(fc_log, "w", encoding="utf-8") as f:
+                    f.write(fc_fb)
+                run_ffmpeg(cmd_fb, "Final composite (CPU overlay)")
+            except RuntimeError:
+                if vid_dec:
+                    print("  [hwdec fallback] retrying Stage C with CPU decode + CPU overlay", flush=True)
+                    cmd_fb2, fc_fb2, _ = make_final_cmd(False, False)
+                    with open(fc_log, "w", encoding="utf-8") as f:
+                        f.write(fc_fb2)
+                    run_ffmpeg(cmd_fb2, "Final composite (CPU dec+ov)")
+                else:
+                    raise
+        elif vid_dec:
+            print("  [hwdec fallback] retrying Stage C with CPU decode", flush=True)
+            cmd_fb2, fc_fb2, _ = make_final_cmd(False, False)
+            with open(fc_log, "w", encoding="utf-8") as f:
+                f.write(fc_fb2)
+            run_ffmpeg(cmd_fb2, "Final composite (CPU dec)")
+        else:
+            raise
     print(f"DONE! Saved: {args.out} ({os.path.getsize(args.out)} bytes)")
 
     if args.upload_folder_id:
