@@ -322,8 +322,8 @@ def draw_safe_zone_guides(img: Image.Image, sz: dict, fonts: FontManager):
     d.line([(right_ui_x, right_ui_y), (right_ui_x, bottom_y)], fill=(250, 204, 21, 220), width=3)
 
     fl = fonts.get("label_bold", 22)
-    d.text((W // 2, top_y // 2), "TOP SAFE ZONE (0-288px) — KOSONG BERSIH", font=fl, fill=(255, 255, 255, 225), anchor="mm")
-    d.text((W // 2, bottom_y + (H - bottom_y) // 2), "BOTTOM SAFE ZONE (1500-1920px) — KOSONG BERSIH", font=fl, fill=(255, 255, 255, 225), anchor="mm")
+    d.text((W // 2, top_y // 2), f"TOP SAFE ZONE (0-{top_y}px) — KOSONG BERSIH", font=fl, fill=(255, 255, 255, 225), anchor="mm")
+    d.text((W // 2, bottom_y + (H - bottom_y) // 2), f"BOTTOM SAFE ZONE ({bottom_y}-1920px) — KOSONG BERSIH", font=fl, fill=(255, 255, 255, 225), anchor="mm")
     img.alpha_composite(overlay)
 
 
@@ -656,7 +656,7 @@ def draw_kinetic_subtitle(
         row_widths = [sum(x[2] for x in ln) + space_w * (len(ln) - 1) for ln in lines]
         max_row_w = max(row_widths, default=0.0)
 
-        y1 = min(int(sz.get("y_subtitle_bottom", 1512)), int(sz["bottom_y"]) - 4)
+        y1 = min(int(sz.get("y_subtitle_bottom", 1626)), int(sz["bottom_y"]) - 4)
         y0 = max(int(sz["top_px"]), y1 - (total_h + 2 * pad_y))
         base_y = y0 + pad_y
         x0 = max(int(round(center_x - max_box_w * 0.5)), int(round(center_x - max_row_w * 0.5 - pad_x)))
@@ -767,8 +767,8 @@ def draw_cta_card(
     use_dark_frosted_cta = (mode == "documentary") and (doc_cfg.get("cta_style", "dark_frosted") == "dark_frosted")
     if use_dark_frosted_cta:
         # Compact lower-half dark frosted glass card (keeps faces/framed outro photo clearly visible above!)
-        y0 = int(doc_cfg.get("cta_y0", 900)) + y_shift
-        y1 = min(int(doc_cfg.get("cta_y1", 1480)) + y_shift, int(sz["bottom_y"]) - 15)
+        y0 = int(doc_cfg.get("cta_y0", 960)) + y_shift
+        y1 = min(int(doc_cfg.get("cta_y1", 1540)) + y_shift, int(sz["bottom_y"]) - 15)
         card_fill = rgba(doc_cfg.get("cta_bg", [15, 23, 42, 226]))
         card_border = rgba(doc_cfg.get("cta_border", [255, 255, 255, 56]))
         title_col = (255, 255, 255, 255)

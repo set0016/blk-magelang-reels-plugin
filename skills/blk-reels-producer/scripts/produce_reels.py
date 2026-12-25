@@ -151,6 +151,7 @@ def main():
     ap.add_argument("--vocal-bgm", action="store_true")
     ap.add_argument("--transition-sfx", action="store_true")
     ap.add_argument("--hwaccel", choices=["auto", "nvenc", "qsv", "amf", "cpu"], default="auto")
+    ap.add_argument("--cpu-final", action="store_true")
     ap.add_argument("--skip-existing", action="store_true")
     ap.add_argument("--verify-sheet", default=None)
     args = ap.parse_args()
@@ -224,6 +225,8 @@ def main():
         "--hwaccel", args.hwaccel, "--out", args.out,
     ]
     cmd += ["--draft"] if args.draft else ["--fps", str(args.fps)]
+    if args.cpu_final:
+        cmd.append("--cpu-final")
     run_step("6. RENDER VIDEO", cmd)
 
     # 7. Automated verification + 12-frame contact sheet

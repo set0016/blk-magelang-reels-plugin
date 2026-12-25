@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "blk-magelang-reels",
   "displayName": "BLK Kabupaten Magelang Reels Producer",
-  "version": "1.5.0",
-  "description": "Plugin Antigravity end-to-end produksi Instagram Reels & TikTok BLK Kabupaten Magelang (@blkmagelang): orkestrator 1-perintah produce_reels.py + auto-verify, safe zone IG Reels presisi (judul statis top 11% left 6% -15%, subtitle bottom 21% centered max-width 78% maks 2 baris padding tipis), font OFL bundled, TTS Gemini 3.8 anti-limit 3 RPM + edge-tts fallback, preset --vocal-bgm + --transition-sfx, overlay paralel dark frosted CTA, framed render 4-8x lebih cepat + frame_y, color grading sinematik multi-kamera (target_sat 22), zero-drift tpad, dan akselerasi GPU otomatis.",
+  "version": "1.6.0",
+  "description": "Plugin Antigravity end-to-end produksi Instagram Reels & TikTok BLK Kabupaten Magelang (@blkmagelang): pipeline YUV420P sinematik 5-7x lebih cepat + akselerasi GPU penuh Stage A/B/C (NVENC/QSV/AMF + bt709), safe zone IG Reels (judul top 11% left 6% -15%, subtitle bottom 15% centered max-width 78% maks 2 baris padding tipis), kolase 2-3 foto/video landscape layar penuh, orkestrator produce_reels.py + auto-verify, font bundled, TTS anti-3-RPM, dan audio S-curve vocal-bgm + whoosh SFX.",
   "suggestedPrompts": [
     "Buatkan Reels dokumentasi pelatihan las BLK Kabupaten Magelang dari folder Drive Las/ pakai Design System Electric Cobalt & Cloud Mist",
     "Buat video Reels 60 fps dengan tipografi kinetik dan transisi slide/wipe untuk pendaftaran gelombang baru @blkmagelang",

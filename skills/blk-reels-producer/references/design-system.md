@@ -45,15 +45,16 @@ Gunakan spesifikasi ini sebagai standar visual wajib untuk seluruh komposisi vid
 
 ---
 
-## 2. Canvas & Instagram Reels Safe Zone (`1080 × 1920`, `v1.5.0`)
+## 2. Canvas & Instagram Reels Safe Zone (`1080 × 1920`, `v1.6.0`)
 
 Seluruh teks utama, judul, subtitle, kartu, dan tombol CTA **WAJIB** mengikuti layout presisi Instagram Reels berikut:
 
 - **Top Margin (`0px – 211px` / `11%` Atas):** **KOSONG BERSIH.** Dilarang merender logo, judul, atau elemen penting di atas `11%`.
 - **Judul Statis (Atas):** Diposisikan di **`top: 11%` (`211px`), `left: 6%` (`65px`)**, dengan ukuran kompak (~15% lebih kecil: eyebrow pill `24px`, headline `46px` maks 2 baris, bar aksen `6px`).
-- **Subtitle Dinamis (Bawah):** Diposisikan di **`bottom: 21%` (`y <= 1517px`)**, **rata tengah (`cx = 540px`)**, **`max-width: 78%` (`842px`)** agar aman dari tombol Like/Share kanan & caption bawah; **maksimal 2 baris** dengan **padding kotak tipis (`18×7px`, radius `16px`)** dan tanpa tanda koma/titik ujung kalimat.
-- **Bottom Margin (`1517px – 1920px` / `21%` Bawah):** **KOSONG BERSIH.**
+- **Subtitle Dinamis (Bawah):** Diposisikan di **`bottom: 15%` (`y <= 1632px`)**, **rata tengah (`cx = 540px`)**, **`max-width: 78%` (`842px`)** agar aman dari tombol Like/Share kanan & caption bawah; **maksimal 2 baris** dengan **padding kotak tipis (`18×7px`, radius `16px`)** dan tanpa tanda koma/titik ujung kalimat.
+- **Bottom Margin (`1632px – 1920px` / `15%` Bawah):** **KOSONG BERSIH.**
 - **Right UI Margin (`x > 961px`, khusus area `y > 960px`):** Hindari teks/tombol menabrak ikon Like/Comment/Share/Save Instagram.
+- **Kolase Foto Landscape (`"fit": "collage"`):** Saat tersedia foto/video `16:9` landscape, tampilkan **2–3 foto sekaligus ditumpuk vertikal penuh** (`1080×633` untuk 3 foto, `1080×955` untuk 2 foto) dibanding satu foto kecil ber-bar blur.
 - **Toggle Wajib di Schema:**
   - `showSafeZoneGuides: boolean` (default `true` saat preview, wajib `false` saat render final).
   - `showFooterContact: boolean` (default `false`; jika `true`, tampilkan di atas `bottom: 21%`).

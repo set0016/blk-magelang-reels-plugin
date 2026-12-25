@@ -114,13 +114,14 @@
     "cta_style": "dark_frosted",
     "cta_bg": [15, 23, 42, 226],
     "cta_border": [255, 255, 255, 56],
-    "cta_y0": 900,
-    "cta_y1": 1480,
+    "cta_y0": 960,
+    "cta_y1": 1540,
     "exit_anim_sec": 0.15,
     "active_word_pop_scale": 1.07
   },
   "cinematic_grade": {
     "enabled": true,
+    "fast_yuv_grade": true,
     "auto_normalize_camera": true,
     "auto_normalize_saturation": true,
     "target_luma": 120.0,
@@ -145,17 +146,17 @@
     "color_standard": "bt709",
     "safe_zone": {
       "top_px": 211,
-      "bottom_margin_px": 403,
-      "bottom_y": 1517,
-      "active_height_px": 1306,
+      "bottom_margin_px": 288,
+      "bottom_y": 1632,
+      "active_height_px": 1421,
       "padding_left": 65,
       "padding_right": 119,
       "max_width": 842,
       "right_ui_limit_x": 961,
       "right_ui_start_y": 960,
-      "y_subtitle_bottom": 1512,
-      "y_subtitle_center": 1452,
-      "y_footer_contact": 1492
+      "y_subtitle_bottom": 1626,
+      "y_subtitle_center": 1568,
+      "y_footer_contact": 1606
     },
     "schema_defaults": {
       "showSafeZoneGuides": false,
