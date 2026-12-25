@@ -282,14 +282,16 @@ def main():
     n_samples = int(round(total_dur * SR))
     out_buf = np.zeros((n_samples, 2), dtype=np.float32)
 
-    fade_n = int(0.018 * SR)  # 18ms zero-click micro-fade on slice edges
+    fade_n = int(0.035 * SR)  # 35ms smooth half-cosine micro-fade on slice edges
+    fade_in_win = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_n, dtype=np.float32)))[:, None]
+    fade_out_win = fade_in_win[::-1]
     for t_dst, c_st, c_en in placements:
         s0 = max(0, int(round(c_st * SR)))
         s1 = min(len(full_f), int(round(c_en * SR)))
         chunk = full_f[s0:s1].copy()
         if len(chunk) > 2 * fade_n:
-            chunk[:fade_n] *= np.linspace(0.0, 1.0, fade_n, dtype=np.float32)[:, None]
-            chunk[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)[:, None]
+            chunk[:fade_n] *= fade_in_win
+            chunk[-fade_n:] *= fade_out_win
         d0 = int(round(t_dst * SR))
         L = min(len(chunk), n_samples - d0)
         if L > 0:

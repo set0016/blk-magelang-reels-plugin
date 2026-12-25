@@ -15,7 +15,7 @@ Saat pengguna meminta pembuatan, penyuntingan, atau perencanaan konten Instagram
 3. **Narasi VO Modular + Jeda Musik Menggelegar (*Breathing Gaps*):**
    - **Jangan mengisi 100% durasi video dengan VO terus-menerus.**
    - Bagi narasi menjadi 4–5 blok VO singkat dan sisipkan **2–4 jendela jeda tanpa VO (`music_break`) berdurasi 3–7 detik** untuk menampilkan aksi visual terbaik (misalnya percikan las, praktik mesin, hasil karya).
-   - Saat VO aktif, turunkan musik halus (`~ -16 dB`); saat masuk jeda tanpa VO, **naikkan musik penuh (`~ -1.5 dB`)** dengan transisi *cosine ramp* halus dan hilangkan subtitle sementara agar layar bersih & lega.
+   - Saat VO aktif, turunkan musik perlahan (`~ -15.5 dB`); saat masuk jeda tanpa VO, **naikkan musik bertahap (`~ -2.0 dB`)** dengan transisi *dB-domain $C^2$ S-curve* halus (`~1.10–1.35 dtk`, tanpa *drop* mendadak) dan hilangkan subtitle sementara agar layar bersih & lega.
 
 4. **Musik YouTube (`yt-dlp`) & Variasi Transisi CapCut (`xfade`):**
    - Utamakan pengambilan musik latar dari YouTube lewat `yt-dlp` (URL langsung atau pencarian `ytsearch1:`), dengan fallback aman ke file Drive/lokal bila YouTube membatasi IP VM cloud.

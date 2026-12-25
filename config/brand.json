@@ -37,10 +37,15 @@
   "audio_mix": {
     "target_lufs": -14,
     "true_peak_db": -1.0,
-    "bgm_duck_db": -16.5,
-    "bgm_swell_db": -1.5,
-    "ramp_down_sec": 0.30,
-    "ramp_up_sec": 0.40
+    "bgm_duck_db": -15.5,
+    "bgm_swell_db": -2.0,
+    "ramp_down_sec": 1.10,
+    "ramp_up_sec": 1.35,
+    "pre_duck_sec": 0.14,
+    "post_hold_sec": 0.18,
+    "min_swell_gap_sec": 1.80,
+    "fade_in_sec": 0.65,
+    "fade_out_sec": 1.60
   },
   "fonts": {
     "black": "/usr/share/fonts/truetype/montserrat/Montserrat-Black.ttf",

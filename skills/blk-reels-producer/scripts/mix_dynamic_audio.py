@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Dynamic keyframe audio mixer: ducks BGM cleanly under VO, swells BGM loud during NO-VO music breaks."""
+"""Dynamic keyframe audio mixer: smooth dB-domain C2 S-curve ducking under VO, gradual swell during NO-VO breaks, and two-pass linear loudnorm mastering."""
 import argparse
 import json
 import os
+import re
 import subprocess
 import numpy as np
 from scipy.io import wavfile
@@ -15,47 +16,128 @@ def db_to_lin(db: float) -> float:
     return 10.0 ** (db / 20.0)
 
 
+def smootherstep(x: np.ndarray) -> np.ndarray:
+    """C2-continuous S-curve (zero slope & curvature at both ramp endpoints)."""
+    xc = np.clip(x, 0.0, 1.0)
+    return xc * xc * xc * (xc * (xc * 6.0 - 15.0) + 10.0)
+
+
 def bfilt(x, cut, btype="band", order=2):
     nyq = SR * 0.5
     wn = [max(25.0, min(nyq - 100.0, c)) / nyq for c in cut]
     return sosfilt(butter(order, wn, btype=btype, output="sos"), x)
 
 
-def build_keyframe_envelope(n_samples: int, schedule: list, duck_lin: float, swell_lin: float, ramp_down: float, ramp_up: float):
-    """Build smooth cosine-ramped gain curve (swell_lin during NO-VO breaks, duck_lin during VO)."""
-    # Start at swell_lin everywhere, then carve smooth cosine dips for each VO block
-    vo_mask = np.zeros(n_samples, dtype=np.float32)  # 0.0 = music break (LOUD), 1.0 = VO speaking (DUCKED)
+def build_keyframe_envelope(
+    n_samples: int,
+    schedule: list,
+    duck_db: float,
+    swell_db: float,
+    ramp_down: float,
+    ramp_up: float,
+    pre_duck: float = 0.14,
+    post_hold: float = 0.18,
+    min_swell_gap: float = 1.80,
+):
+    """Build perceptually smooth dB-domain C2 S-curve envelope (swell_db during NO-VO breaks, duck_db during VO)."""
+    # 1. Collect sorted VO intervals
+    vo_intervals = sorted(
+        (float(blk["start"]), float(blk["end"]))
+        for blk in schedule
+        if blk.get("type") == "vo" and float(blk["end"]) > float(blk["start"])
+    )
+
+    # 2. Merge adjacent VO intervals whose gap is too short for a meaningful swell (avoids micro-pumping)
+    merged = []
+    for st, en in vo_intervals:
+        if merged and (st - merged[-1][1]) < min_swell_gap:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], en))
+        else:
+            merged.append((st, en))
 
     rd_n = max(1, int(round(ramp_down * SR)))
     ru_n = max(1, int(round(ramp_up * SR)))
+    vo_mask = np.zeros(n_samples, dtype=np.float32)  # 0.0 = music break (LOUD), 1.0 = VO active (DUCKED)
 
-    for blk in schedule:
-        if blk["type"] != "vo":
-            continue
-        i_st = max(0, int(round((blk["start"] - 0.06) * SR)))
-        i_en = min(n_samples, int(round((blk["end"] + 0.06) * SR)))
+    for idx, (st, en) in enumerate(merged):
+        # 3. Clamp early intro VO to start ducked at t=0.0 so music never blasts and slams down on frame 1
+        if idx == 0 and st <= (ramp_down + pre_duck + 0.15):
+            i_st = 0
+        else:
+            i_st = max(0, int(round((st - pre_duck) * SR)))
+        i_en = min(n_samples, int(round((en + post_hold) * SR)))
         if i_en <= i_st:
             continue
 
-        # Flat 1.0 during VO
-        vo_mask[i_st:i_en] = 1.0
+        w_mask = np.zeros(n_samples, dtype=np.float32)
+        w_mask[i_st:i_en] = 1.0
 
-        # Smooth cosine ramp-down BEFORE VO starts (0 -> 1)
+        # Smooth C2 ramp-down BEFORE VO starts (0 -> 1)
         r0 = max(0, i_st - rd_n)
         if i_st > r0:
-            t = np.linspace(0.0, np.pi, i_st - r0, dtype=np.float32)
-            curve = 0.5 * (1.0 - np.cos(t))
-            vo_mask[r0:i_st] = np.maximum(vo_mask[r0:i_st], curve)
+            t = np.linspace(0.0, 1.0, i_st - r0, dtype=np.float32)
+            w_mask[r0:i_st] = smootherstep(t)
 
-        # Smooth cosine ramp-up AFTER VO ends (1 -> 0)
+        # Smooth C2 ramp-up AFTER VO ends (1 -> 0)
         r1 = min(n_samples, i_en + ru_n)
         if r1 > i_en:
-            t = np.linspace(0.0, np.pi, r1 - i_en, dtype=np.float32)
-            curve = 0.5 * (1.0 + np.cos(t))
-            vo_mask[i_en:r1] = np.maximum(vo_mask[i_en:r1], curve)
+            t = np.linspace(0.0, 1.0, r1 - i_en, dtype=np.float32)
+            w_mask[i_en:r1] = 1.0 - smootherstep(t)
 
-    gain = swell_lin * (1.0 - vo_mask) + duck_lin * vo_mask
-    return gain, vo_mask
+        # Smooth probabilistic-OR blend (avoids V-kink where adjacent ramps overlap)
+        vo_mask = 1.0 - (1.0 - vo_mask) * (1.0 - w_mask)
+
+    # Interpolate in perceptual decibel space, then convert to linear amplitude
+    gain_db = swell_db * (1.0 - vo_mask) + duck_db * vo_mask
+    gain = (10.0 ** (gain_db / 20.0)).astype(np.float32)
+    return gain, vo_mask, gain_db
+
+
+def master_with_linear_loudnorm(raw_wav: str, out_mp3: str, target_lufs: float, tp: float):
+    """Master audio using two-pass linear loudnorm so dynamic AGC never fights intentional duck/swell curves."""
+    pass1_af = f"alimiter=limit=0.95,loudnorm=I={target_lufs}:TP={tp}:LRA=11:print_format=json"
+    p1 = subprocess.run(
+        ["ffmpeg", "-y", "-i", raw_wav, "-af", pass1_af, "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+    )
+    metrics = None
+    if p1.returncode == 0:
+        # loudnorm prints JSON at the end of stderr
+        match = re.search(r"\{\s*\"input_i\"[\s\S]*?\}", p1.stderr)
+        if match:
+            try:
+                metrics = json.loads(match.group(0))
+            except json.JSONDecodeError:
+                metrics = None
+
+    if metrics and all(k in metrics for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")):
+        pass2_af = (
+            "alimiter=limit=0.95,"
+            f"loudnorm=I={target_lufs}:TP={tp}:LRA=11"
+            f":measured_I={metrics['input_i']}"
+            f":measured_TP={metrics['input_tp']}"
+            f":measured_LRA={metrics['input_lra']}"
+            f":measured_thresh={metrics['input_thresh']}"
+            f":offset={metrics['target_offset']}"
+            ":linear=true:print_format=summary"
+        )
+        p2 = subprocess.run(
+            ["ffmpeg", "-y", "-i", raw_wav, "-af", pass2_af, "-c:a", "libmp3lame", "-b:a", "256k", out_mp3],
+            capture_output=True,
+            text=True,
+        )
+        if p2.returncode == 0:
+            return "two-pass-linear"
+
+    # Safe fallback to single-pass with wider LRA=11 if JSON parsing or linear pass fails
+    fallback_af = f"alimiter=limit=0.95,loudnorm=I={target_lufs}:TP={tp}:LRA=11"
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", raw_wav, "-af", fallback_af, "-c:a", "libmp3lame", "-b:a", "256k", out_mp3],
+        check=True,
+        capture_output=True,
+    )
+    return "single-pass-fallback"
 
 
 def main():
@@ -64,6 +146,10 @@ def main():
     ap.add_argument("--bgm", required=True, help="Path to 48kHz stereo BGM WAV")
     ap.add_argument("--brand", required=True, help="Path to brand.json")
     ap.add_argument("--out", required=True, help="Output mastered MP3 path")
+    ap.add_argument("--ramp-down", type=float, default=None, help="Override fade-down duration before VO (sec)")
+    ap.add_argument("--ramp-up", type=float, default=None, help="Override swell-up duration after VO (sec)")
+    ap.add_argument("--duck-db", type=float, default=None, help="Override BGM level under VO (dB)")
+    ap.add_argument("--swell-db", type=float, default=None, help="Override BGM level during NO-VO breaks (dB)")
     args = ap.parse_args()
 
     with open(args.vo_plan) as f:
@@ -83,13 +169,22 @@ def main():
         vo = np.pad(vo, ((0, n_samples - len(vo)), (0, 0)))
     vo = vo[:n_samples]
 
+    fade_in = float(mix_cfg.get("fade_in_sec", 0.65))
+    fade_out = float(mix_cfg.get("fade_out_sec", 1.60))
+
     # Prepare BGM matched exactly to total_dur and pre-normalized to -14 LUFS before ducking/swelling
-    bgm_norm = os.path.join(os.path.dirname(os.path.abspath(args.out)), "_bgm_matched.wav")
-    fade_out_st = max(0.0, total_dur - 1.1)
+    out_dir = os.path.dirname(os.path.abspath(args.out))
+    os.makedirs(out_dir, exist_ok=True)
+    bgm_norm = os.path.join(out_dir, "_bgm_matched.wav")
+    fade_out_st = max(0.0, total_dur - fade_out)
     subprocess.run([
         "ffmpeg", "-y", "-stream_loop", "-1", "-i", args.bgm,
         "-t", f"{total_dur:.3f}",
-        "-af", f"loudnorm=I=-14:TP=-1.5:LRA=8,afade=t=in:st=0:d=0.25,afade=t=out:st={fade_out_st:.2f}:d=1.10",
+        "-af", (
+            "loudnorm=I=-14:TP=-1.5:LRA=11,"
+            f"afade=t=in:st=0:d={fade_in:.2f}:curve=hsin,"
+            f"afade=t=out:st={fade_out_st:.2f}:d={fade_out:.2f}:curve=hsin"
+        ),
         "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", bgm_norm
     ], check=True, capture_output=True)
 
@@ -100,14 +195,20 @@ def main():
         bgm = np.pad(bgm, ((0, n_samples - len(bgm)), (0, 0)))
     bgm = bgm[:n_samples]
 
-    duck_lin = db_to_lin(float(mix_cfg.get("bgm_duck_db", -16.5)))
-    swell_lin = db_to_lin(float(mix_cfg.get("bgm_swell_db", -1.5)))
-    ramp_dn = float(mix_cfg.get("ramp_down_sec", 0.30))
-    ramp_up = float(mix_cfg.get("ramp_up_sec", 0.40))
+    duck_db = float(args.duck_db if args.duck_db is not None else mix_cfg.get("bgm_duck_db", -15.5))
+    swell_db = float(args.swell_db if args.swell_db is not None else mix_cfg.get("bgm_swell_db", -2.0))
+    ramp_dn = float(args.ramp_down if args.ramp_down is not None else mix_cfg.get("ramp_down_sec", 1.10))
+    ramp_up = float(args.ramp_up if args.ramp_up is not None else mix_cfg.get("ramp_up_sec", 1.35))
+    pre_duck = float(mix_cfg.get("pre_duck_sec", 0.14))
+    post_hold = float(mix_cfg.get("post_hold_sec", 0.18))
+    min_swell_gap = float(mix_cfg.get("min_swell_gap_sec", 1.80))
 
-    gain, vo_mask = build_keyframe_envelope(n_samples, vp["schedule"], duck_lin, swell_lin, ramp_dn, ramp_up)
+    gain, vo_mask, gain_db = build_keyframe_envelope(
+        n_samples, vp["schedule"], duck_db, swell_db, ramp_dn, ramp_up,
+        pre_duck=pre_duck, post_hold=post_hold, min_swell_gap=min_swell_gap,
+    )
 
-    # Apply gentle mid-scoop ONLY while VO is active so music stays full-bodied during NO-VO breaks!
+    # Apply gentle mid-scoop ONLY while VO is active so music stays full-bodied during NO-VO breaks
     bgm_mid_l = bfilt(bgm[:, 0], [1200.0, 3800.0], "band", 2)
     bgm_mid_r = bfilt(bgm[:, 1], [1200.0, 3800.0], "band", 2)
     bgm_clean_l = bgm[:, 0] - 0.30 * vo_mask * bgm_mid_l
@@ -121,17 +222,18 @@ def main():
         mix_l *= 0.92 / peak
         mix_r *= 0.92 / peak
 
-    raw_mix = os.path.join(os.path.dirname(os.path.abspath(args.out)), "_dynamic_mix_raw.wav")
+    raw_mix = os.path.join(out_dir, "_dynamic_mix_raw.wav")
     wavfile.write(raw_mix, SR, (np.stack([mix_l, mix_r], axis=-1) * 32767.0).astype(np.int16))
 
     target_lufs = mix_cfg.get("target_lufs", -14)
     tp = mix_cfg.get("true_peak_db", -1.0)
-    subprocess.run([
-        "ffmpeg", "-y", "-i", raw_mix,
-        "-af", f"alimiter=limit=0.95,loudnorm=I={target_lufs}:TP={tp}:LRA=8",
-        "-c:a", "libmp3lame", "-b:a", "256k", args.out
-    ], check=True, capture_output=True)
-    print(f"SUCCESS! Dynamic keyframe audio mix saved -> {args.out} (duck={mix_cfg['bgm_duck_db']}dB, swell={mix_cfg['bgm_swell_db']}dB)")
+    mode = master_with_linear_loudnorm(raw_mix, args.out, target_lufs, tp)
+    max_slope = float(np.max(np.abs(np.diff(gain_db))) * SR) if len(gain_db) > 1 else 0.0
+    print(
+        f"SUCCESS! Smooth audio mix saved -> {args.out} "
+        f"(duck={duck_db}dB, swell={swell_db}dB, ramp_down={ramp_dn:.2f}s, ramp_up={ramp_up:.2f}s, "
+        f"dB-domain S-curve, max_slope={max_slope:.1f}dB/s, loudnorm={mode})"
+    )
 
 
 if __name__ == "__main__":

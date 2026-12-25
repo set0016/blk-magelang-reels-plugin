@@ -62,7 +62,7 @@ Create `/tmp/blk_work/timeline.json` following these mandatory rules:
    ```bash
    python3 scripts/generate_modular_vo.py --timeline /tmp/blk_work/timeline.json --brand resources/brand.json --out-dir /tmp/blk_work/vo
    ```
-2. Mix VO + YouTube BGM with smooth keyframe volume automation (`-16.5 dB` ducked under VO, smooth `0.40s` cosine swell up to `-1.5 dB` full volume during every `music_break`!):
+2. Mix VO + YouTube BGM with smooth *dB-domain $C^2$ S-curve* volume automation (`-15.5 dB` ducked under VO with `1.10s` gradual fade-down, smooth `1.35s` swell-up to `-2.0 dB` during every `music_break`, early intro clamping, short-gap bridging, and two-pass linear `-14 LUFS` mastering!):
    ```bash
    python3 scripts/mix_dynamic_audio.py --vo-plan /tmp/blk_work/vo/vo_schedule.json --bgm /tmp/blk_work/bgm.wav --brand resources/brand.json --out /tmp/blk_work/final_audio.mp3
    ```
