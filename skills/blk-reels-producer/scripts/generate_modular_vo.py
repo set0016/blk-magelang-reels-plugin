@@ -322,6 +322,8 @@ def main():
         brand = json.load(f)
 
     vo_cfg = brand["voiceover"]
+    vo_voice = tl.get("vo_voice") or vo_cfg["voice"]
+    vo_style = tl.get("vo_style") or vo_cfg["style"]
     rpm = int(args.rpm if args.rpm is not None else vo_cfg.get("rpm_limit", 3))
     max_words = int(args.max_words_per_call if args.max_words_per_call is not None else vo_cfg.get("chunk_max_words", 220))
     edge_voice = vo_cfg.get("edge_tts_voice", "id-ID-GadisNeural")
@@ -333,7 +335,7 @@ def main():
     ])
 
     cache_key = hashlib.sha256(
-        json.dumps([full_script, vo_cfg["voice"], vo_cfg["style"], vo_cfg["model"], args.engine], ensure_ascii=False).encode("utf-8")
+        json.dumps([full_script, vo_voice, vo_style, vo_cfg["model"], args.engine], ensure_ascii=False).encode("utf-8")
     ).hexdigest()[:16]
     cached_wav = os.path.join(cache_dir, f"{cache_key}.wav")
     cached_words = os.path.join(cache_dir, f"{cache_key}.words.json")
@@ -365,7 +367,7 @@ def main():
                     ch_text = " ".join(b["tts_text"].strip() for b in ch)
                     ch_raw = os.path.join(args.out_dir, f"vo_chunk_{ci:02d}_raw.wav")
                     ch_pol = os.path.join(args.out_dir, f"vo_chunk_{ci:02d}_pol.wav")
-                    call_gemini_tts(ch_text, vo_cfg["voice"], vo_cfg["style"], models, api_key, ch_raw, rpm, rate_files)
+                    call_gemini_tts(ch_text, vo_voice, vo_style, models, api_key, ch_raw, rpm, rate_files)
                     polish_full_vo(ch_raw, ch_pol)
                     chunk_wavs.append(ch_pol)
 

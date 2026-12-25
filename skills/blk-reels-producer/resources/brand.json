@@ -207,7 +207,7 @@
     "rpm_limit": 3,
     "chunk_max_words": 220,
     "edge_tts_voice": "id-ID-GadisNeural",
-    "style": "Professional, authoritative yet warm young Indonesian female news anchor and television broadcast presenter (gaya pembawa acara berita TV nasional / Humas Pemda DIY). Maintain a completely consistent studio vocal timbre, steady newsroom cadence, and crisp natural Bahasa Indonesia articulation throughout the entire narration, with clear confident emphasis on program names, dates, and vocational skills."
+    "style": "Energetic, upbeat, warm, and genuinely enthusiastic young Indonesian female Reels host and TV lifestyle presenter (gaya pembawa acara kreatif & Humas Pemda DIY yang ramah, ceria, dan penuh semangat). Speak with bright smiling vocal energy, dynamic natural Indonesian intonation, lively expressive rises and falls, crisp articulation, and joyful confident emphasis on 'Sobat Kompeten', program names, dates, and vocational skills — never flat or monotone."
   },
   "audio_mix": {
     "target_lufs": -14,
