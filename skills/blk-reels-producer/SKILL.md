@@ -60,7 +60,7 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
 1. **Alternating Dark → Light Theme:** Alternate `electric_cobalt` (Hook/Jadwal) and `cloud_mist` (Kejuruan/Detail/CTA) every 3–5 seconds. Optional themes (`petrol_klasik`, `krem_klasik`) only when explicitly requested.
 2. **Headline Budget:** Max **2 lines (2–4 core words)** per scene; push supporting details (batch, period, category) to `eyebrow` / pill badges.
 3. **Strict Safe Zone Schema Flags:** Set `"showSafeZoneGuides": false` for final renders (`true` allowed only during preview) and `"showFooterContact": false` by default (`true` renders `@blkmagelang • WA 08987143888` right above `bottom: 420px`).
-4. **Mode:** `"mode": "documentary"` (default for real footage — translucent edge gradients + lower-third, never obscures participant faces) or `"mode": "motion"` (full 3-zone radial gradient + subtle grain + halo/arch).
+4. **Mode:** `"mode": "documentary"` (default untuk footage asli — **tanpa overlay biru/putih transparan (`edge_scrim: false`)**, hanya *pill*, *compact dark backdrop chip* di belakang setiap tulisan, **caption seragam** `#0F172A @ 85%` + `#FFFFFF`/`#FACC15` dari awal sampai akhir, serta **filter sinematik + auto-normalisasi multi-kamera** agar seragam di semua HP/kamera) atau `"mode": "motion"` (full 3-zone radial gradient + subtle grain + halo/arch).
 5. **Modular VO with Breathing Gaps:** Split narration into **4–5 short punchy VO blocks** (`type: "vo"`) interleaved with **3–4 NO-VO breaks** (`type: "music_break"`, `3.0s – 6.5s` each).
 6. **Written-out Indonesian numbers/dates for TTS:** Write dates as Indonesian words in `tts_text`.
 7. **Fast `slide`/`wipe` Transitions:** Assign snappy `slideleft`, `slideright`, `wipeleft`, or `wiperight` transitions (`trans_dur: 0.17s–0.20s`, i.e., **10–12 frames at 60 fps**). Avoid slow crossfades.
@@ -77,21 +77,21 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
 3. **Mandatory Audio Check:** Listen to `./blk_work/final_audio.mp3` to verify natural Indonesian presenter intonation, smooth NO-VO music swells, and zero clipping.
 
 ### Step 5: Render Design System Overlays & Assemble Final `60 fps` Reels Video
-1. Generate the single-pass `ffconcat` overlay stream (3-zone radial gradient + noise grain in `motion` mode OR translucent edge gradient + lower-third in `documentary` mode, `Plus Jakarta Sans` & `Space Grotesk` typography, kinetic word highlighting `#FACC15` / `#FF6B35` synced to `vo_schedule.json`, `Easing.out(Easing.exp)` entrances, `useBeat` pulse, and strict `top: 288px` / `bottom: 420px` safe zone):
+1. Generate the single-pass `ffconcat` overlay stream (`documentary` mode = pure transparent RGBA with **zero blue/white wash**, compact dark backdrop chips tightly hugging every headline/caption/footer, **unified caption design** from `0:00` to end, drop-shadowed eyebrow pills; `motion` mode = full 3-zone radial gradient + subtle grain + halo/arch; `Plus Jakarta Sans` & `Space Grotesk`, kinetic word highlighting `#FACC15`, `Easing.out(Easing.exp)` entrances, `useBeat` pulse, strict `top: 288px` / `bottom: 420px` safe zone):
    ```bash
    # Preview with safe-zone guides (30 fps draft)
-   python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --brand resources/brand.json --mode documentary --show-safe-zone-guides --out-dir ./blk_work/overlays_preview
+   python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --brand resources/brand.json --mode documentary --no-edge-scrim --show-safe-zone-guides --out-dir ./blk_work/overlays_preview
 
-   # Final render (guides MUST be off!)
+   # Final render (guides MUST be off! edge_scrim is False by default)
    python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --brand resources/brand.json --mode documentary --no-safe-zone-guides --out-dir ./blk_work/overlays
    ```
-2. Assemble normalized portrait segments with snappy `slide`/`wipe` `xfade` transitions (`60 fps` final / `--draft` for `30 fps`):
+2. Assemble normalized portrait segments with **per-camera exposure/WB auto-normalization + consistent cinematic film grade**, auto-chunked `slide`/`wipe` `xfade` transitions (`FFmpeg 9.1+` compatible inline `-filter_complex`, `--chunk-size 9`, `--resume`), `60 fps` final / `--draft` for `30 fps`:
    ```bash
    # Draft (30 fps)
-   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays_preview/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --draft --out ./Reels_BLK_Magelang_draft.mp4
+   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays_preview/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --brand resources/brand.json --draft --out ./Reels_BLK_Magelang_draft.mp4
 
    # Final (60 fps, H.264 High 4.2, bt709 SDR, AAC 48 kHz stereo, +faststart)
-   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --fps 60 --out ./Reels_BLK_Magelang.mp4
+   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --brand resources/brand.json --fps 60 --out ./Reels_BLK_Magelang.mp4
    ```
 
 ### Step 6: Verify Quality & Upload to Google Drive

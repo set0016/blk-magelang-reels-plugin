@@ -91,6 +91,36 @@
     "coral_text": [255, 255, 255, 255],
     "noise_opacity": 0.04
   },
+  "documentary_overlay": {
+    "edge_scrim": false,
+    "consistent_caption_style": true,
+    "chip_bg": [15, 23, 42, 214],
+    "chip_border": [255, 255, 255, 48],
+    "chip_shadow": [0, 0, 0, 150],
+    "chip_accent_bar_dark": [250, 204, 21, 255],
+    "chip_accent_bar_light": [255, 107, 53, 255],
+    "caption_bg": [15, 23, 42, 216],
+    "caption_border": [255, 255, 255, 48],
+    "caption_text": [255, 255, 255, 255],
+    "caption_active": [250, 204, 21, 255],
+    "caption_radius": 22,
+    "header_radius": 22
+  },
+  "cinematic_grade": {
+    "enabled": true,
+    "auto_normalize_camera": true,
+    "target_luma": 120.0,
+    "max_brightness_shift": 0.10,
+    "max_gamma_shift": 0.16,
+    "wb_strength": 0.55,
+    "max_wb_shift": 0.08,
+    "curves": "m='0/0.025 0.25/0.22 0.5/0.51 0.75/0.78 1/0.97'",
+    "colorbalance": "rs=-0.020:gs=0.000:bs=0.028:rm=0.016:gm=0.008:bm=-0.010:rh=0.024:gh=0.008:bh=-0.018",
+    "contrast": 1.06,
+    "saturation": 1.08,
+    "unsharp": "3:3:0.32:3:3:0.0",
+    "vignette": "PI/8.0"
+  },
   "video": {
     "width": 1080,
     "height": 1920,

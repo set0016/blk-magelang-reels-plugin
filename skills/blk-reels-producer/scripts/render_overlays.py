@@ -349,10 +349,21 @@ def draw_eyebrow_pill(
     if x + pw > max_right:
         pw = max(120, max_right - x)
 
-    badge = Image.new("RGBA", (pw + 24, ph + 24), (0, 0, 0, 0))
+    badge = Image.new("RGBA", (pw + 32, ph + 32), (0, 0, 0, 0))
+    # Subtle drop shadow so pill pops crisply on any bright or dark footage
+    sh = Image.new("RGBA", (pw + 32, ph + 32), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle([16, 19, 16 + pw, 19 + ph], radius=ph // 2, fill=(0, 0, 0, 135))
+    sh = sh.filter(ImageFilter.GaussianBlur(5))
+    badge.alpha_composite(sh)
     bd = ImageDraw.Draw(badge)
-    bd.rounded_rectangle([12, 12, 12 + pw, 12 + ph], radius=ph // 2, fill=bg_color)
-    draw_tracked_text(bd, (12 + pw * 0.5, 12 + ph * 0.5), label, fp, text_color, tracking_em=0.08, anchor="mm")
+    bd.rounded_rectangle(
+        [16, 16, 16 + pw, 16 + ph],
+        radius=ph // 2,
+        fill=bg_color,
+        outline=(255, 255, 255, 60),
+        width=2,
+    )
+    draw_tracked_text(bd, (16 + pw * 0.5, 16 + ph * 0.5), label, fp, text_color, tracking_em=0.08, anchor="mm")
 
     if abs(pulse_scale - 1.0) > 0.002 or abs(pulse_deg) > 0.05:
         nw = max(1, int(round(badge.width * pulse_scale)))
@@ -361,8 +372,8 @@ def draw_eyebrow_pill(
         if abs(pulse_deg) > 0.05:
             badge = badge.rotate(pulse_deg, resample=Image.Resampling.BICUBIC, expand=True)
 
-    bx = x - 12 - (badge.width - (pw + 24)) // 2
-    by = y - 12 - (badge.height - (ph + 24)) // 2
+    bx = x - 16 - (badge.width - (pw + 32)) // 2
+    by = y - 16 - (badge.height - (ph + 32)) // 2
     img.alpha_composite(badge, (bx, by))
     return ph
 
@@ -404,7 +415,9 @@ def draw_header_block(
     mode: str,
     enter_u: float = 1.0,
     pulse: float = 0.0,
+    doc_cfg: dict = None,
 ):
+    doc_cfg = doc_cfg or {}
     top_y = int(sz["top_px"])
     left_x = int(sz["padding_left"])
     max_right = int(sz["right_ui_limit_x"])
@@ -427,7 +440,7 @@ def draw_header_block(
         hl_size = 86 if len(lines) >= 2 else 98
     else:
         base_y = top_y + 38 + y_offset
-        hl_size = 58 if len(lines) >= 2 else 66
+        hl_size = 54 if len(lines) >= 2 else 62
 
     # Eyebrow / Pill Badge (Space Grotesk Bold uppercase +0.08em)
     if pill_text:
@@ -450,7 +463,7 @@ def draw_header_block(
             pulse_scale=1.0 + 0.03 * pulse,
             pulse_deg=0.8 * math.sin(pulse * math.pi) if pulse > 0.2 else 0.0,
         )
-        text_y = base_y + ph + (34 if mode == "motion" else 22)
+        text_y = base_y + ph + (34 if mode == "motion" else 20)
     else:
         text_y = base_y
 
@@ -463,36 +476,65 @@ def draw_header_block(
         draw_tracked_text(d, (left_x, text_y + 52), str(stat_text), fstat, stat_col, tracking_em=-0.03, anchor="lm")
         text_y += 126
 
-    # Headline (Plus Jakarta Sans ExtraBold, max 2 lines, tracking -0.03em, line-height 1.05)
+    # Headline (Plus Jakarta Sans ExtraBold, max 2 lines, tracking -0.03em, line-height 1.08)
+    text_max_w = (max_w - 64) if mode == "documentary" else max_w
     fhl = fonts.get("display_extrabold", hl_size)
-    # Fit width automatically within max_w
     tmp = ImageDraw.Draw(img)
-    while hl_size > 40:
+    widest = 0.0
+    while hl_size > 38:
         fhl = fonts.get("display_extrabold", hl_size)
         widest = max((measure_tracked_text(tmp, ln, fhl, hl_size * -0.03) for ln in lines), default=0.0)
-        if widest <= max_w:
+        if widest <= text_max_w:
             break
         hl_size -= 4
 
-    line_h = int(round(hl_size * 1.08))
-    fg_main = rgba(theme["text_primary"])
-    fg_accent = rgba(accents["yellow"]) if is_dark else rgba(theme.get("text_accent", theme["text_primary"]))
+    line_h = int(round(hl_size * 1.12))
 
-    # Optional subtle shadow in documentary mode for crisp legibility on real footage
     if mode == "documentary":
+        # Compact tight-fitting dark frosted backdrop chip behind headline (zero video wash!)
+        radius = int(doc_cfg.get("header_radius", 22))
+        chip_bg = rgba(doc_cfg.get("chip_bg", [15, 23, 42, 214]))
+        chip_border = rgba(doc_cfg.get("chip_border", [255, 255, 255, 48]))
+        chip_shadow = rgba(doc_cfg.get("chip_shadow", [0, 0, 0, 150]))
+        accent_bar = rgba(
+            doc_cfg.get("chip_accent_bar_dark", [250, 204, 21, 255])
+            if is_dark
+            else doc_cfg.get("chip_accent_bar_light", [255, 107, 53, 255])
+        )
+        pad_right_chip = 30
+        pad_left_text = 32  # room for 7px accent bar + breathing gap
+        x0 = left_x
+        x1 = min(left_x + max_w, int(round(left_x + pad_left_text + widest + pad_right_chip)))
+        y0 = int(text_y - 12)
+        y1 = int(text_y + len(lines) * line_h + 14)
+
         sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(sh)
-        for idx, ln in enumerate(lines):
-            cy = text_y + idx * line_h + hl_size // 2
-            draw_tracked_text(sd, (left_x + 2, cy + 4), ln, fhl, (0, 0, 0, 145 if is_dark else 0), tracking_em=-0.03, anchor="lm")
-        sh = sh.filter(ImageFilter.GaussianBlur(5))
+        ImageDraw.Draw(sh).rounded_rectangle([x0, y0 + 8, x1, y1 + 8], radius=radius, fill=chip_shadow)
+        sh = sh.filter(ImageFilter.GaussianBlur(10))
         img.alpha_composite(sh)
 
-    d = ImageDraw.Draw(img)
-    for idx, ln in enumerate(lines):
-        cy = text_y + idx * line_h + hl_size // 2
-        col = fg_main if idx == 0 else fg_accent
-        draw_tracked_text(d, (left_x, cy), ln, fhl, col, tracking_em=-0.03, anchor="lm")
+        cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cl)
+        cd.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=chip_bg, outline=chip_border, width=2)
+        # Sleek 7px vertical brand accent bar on the left inside the chip
+        cd.rounded_rectangle([x0 + 13, y0 + 16, x0 + 20, y1 - 16], radius=4, fill=accent_bar)
+        img.alpha_composite(cl)
+
+        d = ImageDraw.Draw(img)
+        fg_line1 = (255, 255, 255, 255)
+        fg_line2 = rgba(doc_cfg.get("caption_active", [250, 204, 21, 255]))
+        for idx, ln in enumerate(lines):
+            cy = text_y + idx * line_h + line_h * 0.5
+            col = fg_line1 if idx == 0 else fg_line2
+            draw_tracked_text(d, (x0 + pad_left_text, cy), ln, fhl, col, tracking_em=-0.03, anchor="lm")
+    else:
+        fg_main = rgba(theme["text_primary"])
+        fg_accent = rgba(accents["yellow"]) if is_dark else rgba(theme.get("text_accent", theme["text_primary"]))
+        d = ImageDraw.Draw(img)
+        for idx, ln in enumerate(lines):
+            cy = text_y + idx * line_h + hl_size // 2
+            col = fg_main if idx == 0 else fg_accent
+            draw_tracked_text(d, (left_x, cy), ln, fhl, col, tracking_em=-0.03, anchor="lm")
 
     # Optional short sublabel body (only in motion mode to keep documentary clean)
     sub_text = hdr.get("sub")
@@ -540,24 +582,28 @@ def draw_kinetic_subtitle(
     fonts: FontManager,
     sz: dict,
     mode: str,
+    doc_cfg: dict = None,
 ):
-    """Kinetic typography (useVoice): currently spoken word switches to #FACC15 (dark) / #FF6B35 (light)."""
+    """Kinetic typography (useVoice): unified compact dark chip in documentary mode, theme-aware in motion mode."""
     if not phrase_words:
         return
+    doc_cfg = doc_cfg or {}
+    consistent_doc = (mode == "documentary") and bool(doc_cfg.get("consistent_caption_style", True))
     is_dark = theme.get("is_dark", True)
-    font_size = 46 if mode == "documentary" else 50
+    font_size = 44 if consistent_doc else (46 if mode == "documentary" else 50)
     fsub = fonts.get("display_extrabold", font_size)
     tmp = ImageDraw.Draw(img)
 
     tokens = [w["w"].upper() for w in phrase_words]
     max_w = min(int(sz["max_width"]), int(sz["right_ui_limit_x"]) - int(sz["padding_left"]))
+    wrap_max_w = max_w - 52 if consistent_doc else max_w
     space_w = 18
 
     lines = []
     cur_ln, cur_w = [], 0.0
     for idx, txt in enumerate(tokens):
         tw = measure_tracked_text(tmp, txt, fsub, font_size * -0.02)
-        if cur_ln and cur_w + space_w + tw > max_w:
+        if cur_ln and cur_w + space_w + tw > wrap_max_w:
             lines.append(cur_ln)
             cur_ln, cur_w = [(idx, txt, tw)], tw
         else:
@@ -566,61 +612,72 @@ def draw_kinetic_subtitle(
     if cur_ln:
         lines.append(cur_ln)
 
-    line_h = int(round(font_size * 1.32))
+    line_h = int(round(font_size * 1.30))
     total_h = len(lines) * line_h
     center_y = min(int(sz["y_subtitle_center"]), int(sz["bottom_y"]) - 90 - total_h // 2)
     base_y = center_y - total_h // 2
     center_x = (int(sz["padding_left"]) + int(sz["right_ui_limit_x"])) * 0.5  # strictly avoids right UI margin!
 
-    active_col = rgba(theme["kinetic_highlight"])  # #FACC15 dark, #FF6B35 light
-    inactive_col = (255, 255, 255, 255) if is_dark else rgba(theme["text_primary"])
+    if consistent_doc:
+        # ONE unified broadcast caption design from 0:00 to end (compact dark chip + white text + yellow active)
+        row_widths = [sum(x[2] for x in ln) + space_w * (len(ln) - 1) for ln in lines]
+        max_row_w = max(row_widths, default=0.0)
+        pad_x = 26
+        pad_y = 12
+        x0 = max(int(sz["padding_left"]) - 12, int(round(center_x - max_row_w * 0.5 - pad_x)))
+        x1 = min(int(sz["right_ui_limit_x"]) + 6, int(round(center_x + max_row_w * 0.5 + pad_x)))
+        y0 = max(int(sz["top_px"]), int(round(base_y - pad_y)))
+        y1 = min(int(sz["bottom_y"]) - 4, int(round(base_y + total_h + pad_y)))
+        radius = int(doc_cfg.get("caption_radius", 22))
+        cap_bg = rgba(doc_cfg.get("caption_bg", [15, 23, 42, 216]))
+        cap_border = rgba(doc_cfg.get("caption_border", [255, 255, 255, 48]))
+        cap_shadow = rgba(doc_cfg.get("chip_shadow", [0, 0, 0, 155]))
+        inactive_col = rgba(doc_cfg.get("caption_text", [255, 255, 255, 255]))
+        active_col = rgba(doc_cfg.get("caption_active", [250, 204, 21, 255]))
 
-    # Soft legibility backdrop pill for documentary mode on light theme or bright clips
-    pill_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    pd = ImageDraw.Draw(pill_layer)
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle([x0, y0 + 8, x1, y1 + 8], radius=radius, fill=cap_shadow)
+        sh = sh.filter(ImageFilter.GaussianBlur(10))
+        img.alpha_composite(sh)
+
+        pill_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(pill_layer).rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=cap_bg, outline=cap_border, width=2)
+        img.alpha_composite(pill_layer)
+
+        d = ImageDraw.Draw(img)
+        for li, ln in enumerate(lines):
+            row_w = row_widths[li]
+            x = center_x - row_w * 0.5
+            cy = base_y + li * line_h + line_h * 0.5
+            for idx, txt, tw in ln:
+                col = active_col if (idx == active_idx) else inactive_col
+                draw_tracked_text(d, (x + tw * 0.5, cy), txt, fsub, col, tracking_em=-0.02, anchor="mm")
+                x += tw + space_w
+        return
+
+    # Motion mode (or legacy documentary opt-out): theme-aware highlight (#FACC15 dark, #FF6B35 light)
+    active_col = rgba(theme["kinetic_highlight"])
+    inactive_col = (255, 255, 255, 255) if is_dark else rgba(theme["text_primary"])
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sd = ImageDraw.Draw(sh)
     cmds = []
-
     for li, ln in enumerate(lines):
         row_w = sum(x[2] for x in ln) + space_w * (len(ln) - 1)
         x = center_x - row_w * 0.5
         cy = base_y + li * line_h + line_h * 0.5
         for idx, txt, tw in ln:
             is_active = (idx == active_idx)
-            if is_active and is_dark:
-                sd.text((x + tw * 0.5 + 2, cy + 4), txt, font=fsub, fill=(0, 0, 0, 175), anchor="mm")
-            elif is_dark:
-                sd.text((x + tw * 0.5 + 2, cy + 4), txt, font=fsub, fill=(0, 0, 0, 165), anchor="mm")
+            if is_dark:
+                sd.text((x + tw * 0.5 + 2, cy + 4), txt, font=fsub, fill=(0, 0, 0, 170), anchor="mm")
             cmds.append((x + tw * 0.5, cy, txt, is_active))
             x += tw + space_w
-
-        if mode == "documentary" and not is_dark:
-            pd.rounded_rectangle(
-                [center_x - row_w * 0.5 - 22, cy - line_h * 0.44, center_x + row_w * 0.5 + 22, cy + line_h * 0.44],
-                radius=18,
-                fill=(248, 250, 252, 224),
-            )
-
     if is_dark:
         sh = sh.filter(ImageFilter.GaussianBlur(6))
         img.alpha_composite(sh)
-    img.alpha_composite(pill_layer)
-
     d = ImageDraw.Draw(img)
     for cx, cy, txt, is_active in cmds:
         col = active_col if is_active else inactive_col
-        draw_tracked_text(
-            d,
-            (cx, cy),
-            txt,
-            fsub,
-            col,
-            tracking_em=-0.02,
-            anchor="mm",
-            stroke_width=3 if (is_dark and mode == "documentary") else 0,
-            stroke_fill=(15, 23, 42, 220) if is_dark else None,
-        )
+        draw_tracked_text(d, (cx, cy), txt, fsub, col, tracking_em=-0.02, anchor="mm")
 
 
 def draw_cta_card(
@@ -756,16 +813,33 @@ def draw_cta_card(
     )
 
 
-def draw_footer_contact(img: Image.Image, text: str, theme: dict, fonts: FontManager, sz: dict):
+def draw_footer_contact(img: Image.Image, text: str, theme: dict, fonts: FontManager, sz: dict, mode: str = "documentary"):
     """Optional footer contact strictly ABOVE bottom safe margin (bottom: 420px -> y<=1490)."""
     y_center = min(int(sz.get("y_footer_contact", 1468)), int(sz["bottom_y"]) - 28)
     cx = (int(sz["padding_left"]) + int(sz["right_ui_limit_x"])) * 0.5
-    fg = (255, 255, 255, 235) if theme.get("is_dark", True) else rgba(theme["text_primary"])
     fnt = fonts.get("label_bold", 24)
-    d = ImageDraw.Draw(img)
-    if theme.get("is_dark", True):
-        draw_tracked_text(d, (cx + 1, y_center + 2), text.upper(), fnt, (0, 0, 0, 155), tracking_em=0.06, anchor="mm")
-    draw_tracked_text(d, (cx, y_center), text.upper(), fnt, fg, tracking_em=0.06, anchor="mm")
+    label = text.upper()
+    if mode == "documentary":
+        tmp = ImageDraw.Draw(img)
+        tw = measure_tracked_text(tmp, label, fnt, 24 * 0.06)
+        pw = int(round(tw + 40))
+        ph = 38
+        pl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(pl).rounded_rectangle(
+            [cx - pw * 0.5, y_center - ph * 0.5, cx + pw * 0.5, y_center + ph * 0.5],
+            radius=ph // 2,
+            fill=(15, 23, 42, 200),
+            outline=(255, 255, 255, 48),
+            width=1,
+        )
+        img.alpha_composite(pl)
+        draw_tracked_text(ImageDraw.Draw(img), (cx, y_center), label, fnt, (255, 255, 255, 245), tracking_em=0.06, anchor="mm")
+    else:
+        fg = (255, 255, 255, 235) if theme.get("is_dark", True) else rgba(theme["text_primary"])
+        d = ImageDraw.Draw(img)
+        if theme.get("is_dark", True):
+            draw_tracked_text(d, (cx + 1, y_center + 2), label, fnt, (0, 0, 0, 155), tracking_em=0.06, anchor="mm")
+        draw_tracked_text(d, (cx, y_center), label, fnt, fg, tracking_em=0.06, anchor="mm")
 
 
 def parse_bool_flag(cli_val, timeline_val, default_val: bool) -> bool:
@@ -791,6 +865,9 @@ def main():
     fc = ap.add_mutually_exclusive_group()
     fc.add_argument("--show-footer-contact", dest="footer_contact", action="store_true", default=None)
     fc.add_argument("--no-footer-contact", dest="footer_contact", action="store_false", default=None)
+    es = ap.add_mutually_exclusive_group()
+    es.add_argument("--edge-scrim", dest="edge_scrim", action="store_true", default=None)
+    es.add_argument("--no-edge-scrim", dest="edge_scrim", action="store_false", default=None)
     args = ap.parse_args()
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -809,9 +886,11 @@ def main():
     top_y = int(sz["top_px"])
     bottom_y = int(sz["bottom_y"])
     accents = brand["accents"]
+    doc_cfg = brand.get("documentary_overlay", {})
     schema_defaults = brand["video"].get("schema_defaults", {})
 
     mode = args.mode or tl.get("mode", "documentary")
+    use_edge_scrim = parse_bool_flag(args.edge_scrim, tl.get("edge_scrim"), doc_cfg.get("edge_scrim", False))
     bpm = float(args.bpm if args.bpm is not None else tl.get("bpm", 124.0))
     cli_guides = True if args.preview else args.safe_guides
     show_guides = parse_bool_flag(cli_guides, tl.get("showSafeZoneGuides"), schema_defaults.get("showSafeZoneGuides", False))
@@ -976,11 +1055,11 @@ def main():
             draw_theme_shape(img, theme, mode, pulse_scale=1.0 + 0.04 * pulse)
         else:
             img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            if th_name not in doc_scrim_cache:
-                doc_scrim_cache[th_name] = build_doc_edge_scrim(theme, top_y, bottom_y)
-            # Subtle edge gradient only when header/CTA/subtitle is shown; keep music_break ultra-clean
-            if is_cta or hdr or (blk and blk["type"] == "vo"):
-                img.alpha_composite(doc_scrim_cache[th_name])
+            if use_edge_scrim:
+                if th_name not in doc_scrim_cache:
+                    doc_scrim_cache[th_name] = build_doc_edge_scrim(theme, top_y, bottom_y)
+                if is_cta or hdr or (blk and blk["type"] == "vo"):
+                    img.alpha_composite(doc_scrim_cache[th_name])
 
         if is_cta:
             enter_u = min(1.0, max(0.0, (t_mid - cta_start) / 0.24))
@@ -1004,16 +1083,16 @@ def main():
             )
         elif hdr:
             enter_u = min(1.0, max(0.0, (t_mid - hdr["st"]) / 0.20))
-            draw_header_block(img, hdr, theme, accents, fonts, sz, mode, enter_u=enter_u, pulse=pulse)
+            draw_header_block(img, hdr, theme, accents, fonts, sz, mode, enter_u=enter_u, pulse=pulse, doc_cfg=doc_cfg)
 
         # Kinetic subtitles (hidden automatically during music_break since words only exist in VO blocks)
         ph_w, act_i = get_active_phrase_and_word(t_mid)
         if ph_w and not is_cta:
-            draw_kinetic_subtitle(img, ph_w, act_i, theme, fonts, sz, mode)
+            draw_kinetic_subtitle(img, ph_w, act_i, theme, fonts, sz, mode, doc_cfg=doc_cfg)
 
         # Optional footer contact strictly ABOVE bottom safe margin (default False!)
         if show_footer:
-            draw_footer_contact(img, footer_text, theme, fonts, sz)
+            draw_footer_contact(img, footer_text, theme, fonts, sz, mode=mode)
 
         # Strict safe-zone clamp in documentary mode (Top 0-288 & Bottom 1500-1920 MUST be empty!)
         if mode == "documentary":
@@ -1041,7 +1120,7 @@ def main():
 
     print(
         f"SUCCESS! Generated {cnt} overlay states ({len(phrases)} kinetic phrases, mode={mode}, "
-        f"guides={show_guides}, footer={show_footer}) -> {concat_path}"
+        f"edge_scrim={use_edge_scrim}, guides={show_guides}, footer={show_footer}) -> {concat_path}"
     )
 
 

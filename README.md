@@ -2,14 +2,16 @@
 
 Plugin resmi Antigravity untuk memproduksi video **Instagram Reels & TikTok (9:16, `1080×1920`, `60 fps` final / `30 fps` draft)** **BLK Kabupaten Magelang (`@blkmagelang`)** menggunakan **BLK Magelang Reels Design System** (`Electric Cobalt` & `Cloud Mist`).
 
-## Fitur Utama (v1.2.0)
-- **Design System 9:16 Anti-Latar Polos (`render_overlays.py`):**
-  - 3-zone radial gradient (`spotlight` → `midtone` → `vignette`) + *subtle noise/grain* (`0.03–0.05`)
-  - Pola selang-seling tema **Gelap (`Electric Cobalt`: `#3B82F6`/`#1D4ED8`/`#1E3A8A`) ↔ Terang (`Cloud Mist`: `#F8FAFC`/`#EEF2F6`/`#DCE4EE`)** dengan aksen terkunci `#FACC15` & `#FF6B35` (plus tema opsional `Petrol Klasik` & `Krem Klasik`)
-  - **Safe Zone Ketat IG Reels:** Top `0–288px` & Bottom `1500–1920px` **kosong bersih**, hindari `x > 940px` di area `y > 960px`, plus toggle schema `showSafeZoneGuides` (wajib `false` saat final) dan `showFooterContact` (`@blkmagelang • WA 08987143888`)
-  - Tipografi kinetik **`Plus Jakarta Sans`** (800/700, `-0.03em`) & **`Space Grotesk`** (700, uppercase, `+0.08em`), `Easing.out(Easing.exp)`, denyut `useBeat`, dan highlight kata `useVoice` (`#FACC15` / `#FF6B35`)
-  - Mendukung **Mode Dokumentasi** (gradasi tepi + *lower-third*, wajah subjek 100% utuh) dan **Mode Motion Graphics** (latar radial gradient penuh + halo/arch)
-- **Transisi Cepat Reels Factory (`render_reels.py`):** Koreografi `FFmpeg xfade` tegas (`10–12 frame` di `60 fps`) memakai `slideleft`, `slideright`, `wipeleft`, `wiperight` dengan ekspor H.264 High `4.2`, `bt709` SDR, `AAC 48 kHz stereo`, `+faststart`.
+## Fitur Utama (v1.3.0)
+- **Mode Dokumentasi Bersih Tanpa Wash Biru/Putih (`render_overlays.py`):**
+  - `edge_scrim: false` secara default — video asli tampil bersih tanpa lapisan biru/putih transparan di atas layar
+  - **Caption Seragam 1 Desain (`0:00` → akhir):** chip gelap ringkas (`#0F172A @ ~85%`, border tipis, shadow halus) + teks `#FFFFFF` + kata aktif `#FACC15`, konsisten di seluruh blok VO (tidak berganti warna/bentuk antar scene)
+  - **Compact Backdrop Chip di Belakang Setiap Tulisan:** headline (maks 2 baris), eyebrow pill, dan footer opsional masing-masing dibungkus *backdrop* rapat ber-shadow + aksen bar tipis (`#FACC15` / `#FF6B35`) agar tidak pernah *nyaru* dengan warna video
+  - **Mode Motion Graphics (`mode: "motion"`):** tetap mendukung 3-zone radial gradient (`Electric Cobalt` ↔ `Cloud Mist`) + subtle noise/grain + halo/arch
+- **Color Grading Sinematik Konsisten Multi-Kamera & Auto-Chunked xfade (`render_reels.py`):**
+  - **Per-camera exposure & white-balance auto-normalization** via FFmpeg `signalstats` (`YAVG`/`UAVG`/`VAVG`) + konversi HDR/BT.2020 → `bt709` agar video dari HP/kamera berbeda tetap seragam
+  - **Satu cinematic film look konsisten** dari awal hingga akhir (VO maupun `music_break`): S-curve, teal-shadow / warm-highlight split tone, `contrast 1.06`, `saturation 1.08`, `unsharp`, dan vignette halus
+  - Auto-chunked `FFmpeg xfade` (`--chunk-size 9`, `--resume`) kompatibel penuh dengan **FFmpeg 9.1+** (`-filter_complex` inline), zoom-out clamping aman, transisi cepat `slide`/`wipe` (`10–12 frame` @ `60 fps`), H.264 High `4.2`, `bt709` SDR, `AAC 48 kHz stereo`, `+faststart`
 - **Kurasi Klip Google Drive Otomatis (`curate_drive_clips.py`):** Ambil sampel merata dari folder Drive kejuruan, cek orientasi portrait, dan buat *contact sheet* visual.
 - **Audio Musik YouTube via `yt-dlp` (`fetch_youtube_audio.py`):** Unduh musik langsung dari URL YouTube / `ytsearch1:` (fallback otomatis ke `python -m yt_dlp` bila CLI tidak ada di `PATH`), lengkap dengan *Auto-Peak Finder* dan fallback Drive/lokal.
 - **VO Modular Host Perempuan Indonesia (`generate_modular_vo.py`):** `gemini-3.8-flash-tts` (`Aoede`) + `gemini-transcribe-1` word-level timestamps dengan jeda tanpa VO (`music_break`) 3–7 detik.
