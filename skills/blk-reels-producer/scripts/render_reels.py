@@ -164,7 +164,7 @@ def encoder_args(enc: str, quality: str = "seg", level: str = "4.2", cuda_frames
     if enc == "h264_nvenc":
         pix = [] if cuda_frames else ["-pix_fmt", "yuv420p"]
         if quality == "final":
-            return ["-c:v", "h264_nvenc", "-profile:v", "high", "-level", level, "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0", *pix]
+            return ["-c:v", "h264_nvenc", "-profile:v", "high", "-level", level, "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0", "-maxrate", "12M", "-bufsize", "24M", *pix]
         cq = "19" if quality == "seg" else "18"
         return ["-c:v", "h264_nvenc", "-preset", "p3", "-rc", "vbr", "-cq", cq, "-b:v", "0", *pix]
     if enc == "h264_qsv":
