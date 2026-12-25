@@ -2,20 +2,20 @@
 
 Plugin resmi Antigravity untuk memproduksi video **Instagram Reels & TikTok (9:16, `1080×1920`, `60 fps` final / `30 fps` draft)** **BLK Kabupaten Magelang (`@blkmagelang`)** menggunakan **BLK Magelang Reels Design System** (`Electric Cobalt` & `Cloud Mist`).
 
-## Fitur Utama (v1.4.0)
-- **Bundled Font & Single Source of Truth:** `PlusJakartaSans-ExtraBold.ttf`, `PlusJakartaSans-Bold.ttf`, dan `SpaceGrotesk-Bold.ttf` sudah dibundel di `skills/blk-reels-producer/fonts/`; `resources/brand.json` menjadi satu-satunya konfigurasi default (flag `--brand` opsional).
-- **Kurasi Hybrid Drive + Folder Lokal + Foto (`curate_drive_clips.py`):** Mendukung `--folder-id` (Drive) dan `--local-dir` (PC lokal) untuk video + foto, termasuk pembuatan klip Ken Burns otomatis (`--build-photo-clips`, full-bleed portrait & *blurred-backdrop framed card* untuk foto landscape/grup).
-- **TTS Anti-Limit 3 RPM + Fallback Gratis (`generate_modular_vo.py`):**
-  - Persistent *sliding-window rate gate* (`--rpm 3`, jeda aman `>= 21.5s`) agar tidak pernah menabrak limit 3 RPM Gemini 3.8 TTS
-  - Disk cache berbasis SHA-256 (`vo_cache/`, 0 API call untuk naskah sama), auto-chunking per blok (`<= 220` kata/call)
-  - Klasifikasi cerdas HTTP 429 (**RPM burst → tidur & retry model yang sama**; **RPD harian habis → fallback ke `gemini-3.8-flash-lite-tts` lalu `edge-tts` `id-ID-GadisNeural`**)
-  - Auto-retry `gemini-transcribe-1` (HTTP 503/500/429) & kalibrasi durasi otomatis `--target-dur <detik> --update-timeline`
-- **Preset Lagu Bervokal (`mix_dynamic_audio.py --vocal-bgm`):** *Ducking* `-17.5 dB` + *mid-scoop* `0.45` khusus saat VO agar narasi tetap jernih di atas lagu bervokal, lalu naik penuh `-2.0 dB` saat jeda musik (`two-pass linear -14 LUFS`).
-- **Mode Dokumentasi Bersih + Dark Frosted CTA + Parallel Render (`render_overlays.py`):**
-  - Tanpa wash biru/putih transparan (`edge_scrim: false`), caption seragam 1 desain dari `0:00` → akhir dengan *active-word micro-pop* (`1.07x`), backdrop chip gelap rapat di belakang setiap headline, *dark frosted* CTA card ringkas di separuh bawah safe box, *smooth exit animation* (`0.15s`), dan render PNG paralel (`--workers`).
-- **Color Grading Sinematik Multi-Kamera + GPU Acceleration (`render_reels.py`):**
-  - Auto-normalisasi per kamera: exposure (`YAVG`), white balance (`UAVG`/`VAVG`), saturasi (`SATAVG`), dan konversi HDR/BT.2020 → `bt709` + satu *film look* sinematik konsisten di seluruh klip.
-  - Opsi native per klip `"fit": "framed"` (video/foto landscape tanpa potong wajah), `"trim_top_px"` (potong watermark tepi atas), input foto langsung, `--hwaccel auto` (`NVENC` → `QSV` → `AMF` → `libx264`), dan auto-chunked `xfade` kompatibel **FFmpeg 9.1+**.
+## Fitur Utama (v1.5.0)
+- **Orkestrator 1-Perintah + Auto-Verify (`produce_reels.py`):** Menjalankan seluruh pipeline (kurasi → BGM → VO 3-RPM → mix audio → overlay paralel → render GPU → verifikasi `ffprobe`, `+faststart`, `ebur128`, piksel safe zone, dan `verify_sheet.jpg` 12 frame).
+- **Layout Teks Presisi Safe Zone IG Reels (`1080×1920`, `render_overlays.py`):**
+  - **Judul statis (atas):** `top: 11%` (`211px`), `left: 6%` (`65px`), ukuran diperkecil ~15% (`24px` pill / `46px` headline 2-baris) di dalam chip gelap rapat ber-aksen bar `6px`.
+  - **Subtitle dinamis (bawah):** `bottom: 21%` (`1517px`), rata tengah (`cx=540px`), `max-width: 78%` (`842px`), **maks 2 baris**, padding kotak tipis (`18×7px`, radius `16px`), tanda koma/titik ujung bersih otomatis, dan kata aktif `#FACC15` ber-*micro-pop* `1.07x`.
+  - **Dark frosted CTA card** (`y=900–1480`, lebar `78%`) tanpa wash biru/putih (`edge_scrim: false`), *smooth exit animation* (`0.15s`), dan render PNG paralel (`--workers`).
+- **Render Lebih Cepat 4–8× + Zero-Drift (`render_reels.py`):**
+  - Komposisi `fit: framed` **pre-composed sekali di PIL** untuk foto diam + **blur 1/4-res** untuk video landscape, plus parameter **`"frame_y"`** per klip agar foto grup penutupan duduk manis di atas kartu CTA.
+  - Auto-normalisasi warna multi-kamera **`YAVG`/`UAVG`/`VAVG`/`SATAVG`** (`target_sat: 22.0` lebih natural) + satu *cinematic film look* konsisten + `tpad` *clone* ujung agar durasi video **100% eksak 0 frame drift**, akselerasi GPU `--hwaccel auto` (`NVENC` → `QSV` → `AMF` → `libx264`).
+- **Bundled Font, Single `brand.json`, Kurasi Hybrid, TTS Anti-3-RPM & SFX Mikro:**
+  - Font OFL `Plus Jakarta Sans` & `Space Grotesk` bundled; satu sumber `resources/brand.json`.
+  - `curate_drive_clips.py` mendukung `--folder-id` (Drive) dan `--local-dir` (video + foto Ken Burns).
+  - `generate_modular_vo.py` dilengkapi rate gate **3 RPM** (`>= 21.5s`), SHA-256 disk cache, auto-chunk `<= 220` kata, smart 429 RPM/RPD retry, fallback `edge-tts` `id-ID-GadisNeural`, dan `--target-dur`.
+  - `mix_dynamic_audio.py` mendukung **`--vocal-bgm`** (`-17.5 dB` duck + `0.45` mid-scoop) dan **`--transition-sfx`** (*whoosh* prosedural halus `-22 dB` di pergantian bab).
 - **Kurasi Klip Google Drive Otomatis (`curate_drive_clips.py`):** Ambil sampel merata dari folder Drive kejuruan, cek orientasi portrait, dan buat *contact sheet* visual.
 - **Audio Musik YouTube via `yt-dlp` (`fetch_youtube_audio.py`):** Unduh musik langsung dari URL YouTube / `ytsearch1:` (fallback otomatis ke `python -m yt_dlp` bila CLI tidak ada di `PATH`), lengkap dengan *Auto-Peak Finder* dan fallback Drive/lokal.
 - **VO Modular Host Perempuan Indonesia (`generate_modular_vo.py`):** `gemini-3.8-flash-tts` (`Aoede`) + `gemini-transcribe-1` word-level timestamps dengan jeda tanpa VO (`music_break`) 3–7 detik.

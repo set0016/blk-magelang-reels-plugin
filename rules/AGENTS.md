@@ -12,17 +12,16 @@ Saat pengguna meminta pembuatan, penyuntingan, atau perencanaan konten Instagram
    - Ikuti spesifikasi lengkap di `skills/blk-reels-producer/references/design-system.md`.
    - **Anti-Latar Polos:** Gunakan **3-zone radial gradient** (`spotlight` → `midtone` → `vignette`) + *subtle noise/grain* (`0.03–0.05`). Seling-seling tema **Gelap (`Electric Cobalt`: `#3B82F6`/`#1D4ED8`/`#1E3A8A`) ↔ Terang (`Cloud Mist`: `#F8FAFC`/`#EEF2F6`/`#DCE4EE`)** tiap 3–5 detik untuk *pattern interrupt*, dengan aksen terkunci `#FACC15` (kuning) dan `#FF6B35` (coral orange). Tema opsional (`Petrol Klasik`, `Krem Klasik`) hanya dipakai bila diminta eksplisit.
    - **Tipografi & Headline Budget:** Display `Plus Jakarta Sans` (`800`/`700`, `-0.03em`, line-height `1.05`) dan Label/Eyebrow `Space Grotesk` (`700`, uppercase, `+0.08em`). Batasi headline **maksimal 2 baris (2–4 kata inti)** per scene; turunkan detail ke eyebrow/pill badge.
-   - **Safe Zone Ketat (`1080×1920`):**
-     - **Top Safe Zone (`0–288px` / 15% atas):** WAJIB **kosong bersih** (tidak ada logo/judul).
-     - **Bottom Safe Zone (`1500–1920px` / 22% bawah):** WAJIB **kosong bersih** (tidak ada teks penting/badge/footer default).
-     - **Right UI Margin (`x > 940px`, khusus `y > 960px`):** hindari ujung teks/tombol agar tidak tertimpa ikon Like/Comment/Share/Save.
-     - Active Content Safe Box: `top: 288px`, `bottom: 420px`, `paddingLeft: 80px`, `paddingRight: 110px` (atau centered `maxWidth: 840px`).
-     - Wajib hormati toggle `showSafeZoneGuides` (default `true` saat preview, **wajib `false`** saat render final) dan `showFooterContact` (default `false`; jika `true`, tampilkan `@blkmagelang • WA 08987143888` tepat di atas garis `bottom: 420px`).
-   - **Mode Dokumentasi Kegiatan (`v1.4.0`):**
+   - **Safe Zone Ketat IG Reels (`1080×1920`, `v1.5.0`):**
+     - **Top Margin (`0–211px` / 11% atas):** WAJIB **kosong bersih**. **Judul statis (atas)** ditempatkan tepat di **`top: 11%` (`211px`), `left: 6%` (`65px`)** dengan ukuran ringkas (~15% lebih kecil: pill `24px`, headline `46px` maks 2 baris).
+     - **Bottom Margin (`1517–1920px` / 21% bawah):** WAJIB **kosong bersih** dari teks/badge/footer default. **Subtitle dinamis (bawah)** ditempatkan di **`bottom: 21%` (`<=1517px`), rata tengah (`cx=540px`), `max-width: 78%` (`842px`)**, **maksimal 2 baris**, padding kotak tipis (`18×7px`), tanpa koma/titik ujung kalimat.
+     - **Right UI Margin (`x > 961px`, khusus `y > 960px`):** hindari ujung teks/tombol agar tidak tertimpa ikon Like/Comment/Share/Save.
+     - Wajib hormati toggle `showSafeZoneGuides` (default `true` saat preview, **wajib `false`** saat render final) dan `showFooterContact` (default `false`).
+   - **Mode Dokumentasi Kegiatan (`v1.5.0`):**
      - **DILARANG** memasang *overlay* / *scrim* biru atau putih transparan yang menutup layar video asli (`edge_scrim: false` by default). Biarkan video asli tampil bersih dan tajam.
-     - **Filter Sinematik Konsisten Multi-Kamera:** wajib terapkan *color grading* sinematik yang identik dari awal hingga akhir video + **auto-normalisasi exposure (`YAVG`), white balance (`UAVG`/`VAVG`), dan saturasi (`SATAVG`) per klip** agar klip dari HP/kamera berbeda tetap seragam warnanya.
-     - **Caption Seragam 1 Desain (`0:00` → akhir) + Micro-Pop:** wajib gunakan **satu gaya caption/subtitle konsisten** dari awal sampai akhir (chip gelap ringkas `#0F172A @ ~85%` + teks `#FFFFFF` + highlight kata aktif `#FACC15` dengan *micro-pop* `1.07x`).
-     - **Backdrop Chip Kecil & Dark Frosted CTA:** setiap headline, pill, maupun teks di atas video wajib diberi *backdrop chip* kecil/rapat; di mode dokumentasi gunakan **dark frosted CTA card** ringkas di separuh bawah safe box (`y=835–1415`) agar wajah peserta di atasnya tetap terlihat jelas.
+     - **Filter Sinematik Konsisten Multi-Kamera:** wajib terapkan *color grading* sinematik yang identik dari awal hingga akhir video + **auto-normalisasi exposure (`YAVG`), white balance (`UAVG`/`VAVG`), dan saturasi (`SATAVG`, `target_sat: 22.0`) per klip** agar klip dari HP/kamera berbeda tetap seragam dan natural.
+     - **Caption Seragam 1 Desain (`0:00` → akhir) + Micro-Pop:** chip gelap tipis (`#0F172A @ ~85%`, pad `18×7px`, maks 2 baris, `max-width 78%`, `bottom 21%`) + teks `#FFFFFF` + highlight kata aktif `#FACC15` dengan *micro-pop* `1.07x`.
+     - **Backdrop Chip Kecil & Dark Frosted CTA:** setiap headline/pill dibungkus *backdrop chip* rapat; di mode dokumentasi gunakan **dark frosted CTA card** ringkas (`y=900–1480`, lebar `78%`) dan `frame_y` untuk foto `framed` agar wajah peserta di atasnya tetap terlihat jelas.
 
 3. **Narasi VO Modular + Jeda Musik Menggelegar (*Breathing Gaps*):**
    - **Jangan mengisi 100% durasi video dengan VO terus-menerus.**

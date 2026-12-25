@@ -45,20 +45,18 @@ Gunakan spesifikasi ini sebagai standar visual wajib untuk seluruh komposisi vid
 
 ---
 
-## 2. Canvas & Instagram Reels Safe Zone (`1080 × 1920`)
+## 2. Canvas & Instagram Reels Safe Zone (`1080 × 1920`, `v1.5.0`)
 
-Seluruh teks utama, angka tanggal, kartu, dan tombol CTA **WAJIB** berada di dalam *Safe Box* agar tidak bertabrakan dengan UI Reels maupun area tempel aset manual di Canva:
+Seluruh teks utama, judul, subtitle, kartu, dan tombol CTA **WAJIB** mengikuti layout presisi Instagram Reels berikut:
 
-- **Top Safe Zone (`0px – 288px` / `15%` Atas):** **KOSONG BERSIH.** Dilarang merender logo instansi, teks judul, atau elemen penting (untuk UI atas Reels & tempel logo vektor manual di Canva).
-- **Bottom Safe Zone (`1500px – 1920px` / `22%` Bawah):** **KOSONG BERSIH.** Dilarang merender teks penting, angka, atau badge/footer medsos secara default (untuk caption/username Reels & tempel badge medsos manual di Canva).
-- **Right UI Margin (`x > 940px`, khusus area `y > 960px`):** Hindari meletakkan ujung teks penting atau tombol mepet kanan agar tidak tertimpa ikon Like/Comment/Share/Save Instagram.
-- **Active Content Safe Box:**
-  - `top: 288px`
-  - `bottom: 420px` (tinggi bersih konten: `1212px`)
-  - `paddingLeft: 80px`, `paddingRight: 110px` (atau centered `maxWidth: 840px`)
+- **Top Margin (`0px – 211px` / `11%` Atas):** **KOSONG BERSIH.** Dilarang merender logo, judul, atau elemen penting di atas `11%`.
+- **Judul Statis (Atas):** Diposisikan di **`top: 11%` (`211px`), `left: 6%` (`65px`)**, dengan ukuran kompak (~15% lebih kecil: eyebrow pill `24px`, headline `46px` maks 2 baris, bar aksen `6px`).
+- **Subtitle Dinamis (Bawah):** Diposisikan di **`bottom: 21%` (`y <= 1517px`)**, **rata tengah (`cx = 540px`)**, **`max-width: 78%` (`842px`)** agar aman dari tombol Like/Share kanan & caption bawah; **maksimal 2 baris** dengan **padding kotak tipis (`18×7px`, radius `16px`)** dan tanpa tanda koma/titik ujung kalimat.
+- **Bottom Margin (`1517px – 1920px` / `21%` Bawah):** **KOSONG BERSIH.**
+- **Right UI Margin (`x > 961px`, khusus area `y > 960px`):** Hindari teks/tombol menabrak ikon Like/Comment/Share/Save Instagram.
 - **Toggle Wajib di Schema:**
   - `showSafeZoneGuides: boolean` (default `true` saat preview, wajib `false` saat render final).
-  - `showFooterContact: boolean` (default `false`; jika `true`, tampilkan `@blkmagelang • WA 08987143888` tepat di atas garis `bottom: 420px`, bukan di tepi bawah layar).
+  - `showFooterContact: boolean` (default `false`; jika `true`, tampilkan di atas `bottom: 21%`).
 
 ---
 

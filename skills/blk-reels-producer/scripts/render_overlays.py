@@ -346,8 +346,9 @@ def draw_eyebrow_pill(
     fp = fonts.get("label_bold", font_size)
     tmp = ImageDraw.Draw(img)
     tw = measure_tracked_text(tmp, label, fp, font_size * 0.08)
-    pw = int(round(tw + 52))
-    ph = int(round(font_size + 28))
+    pad_h_pill = 38 if font_size <= 25 else 52
+    pw = int(round(tw + pad_h_pill))
+    ph = int(round(font_size + (20 if font_size <= 25 else 28)))
     if x + pw > max_right:
         pw = max(120, max_right - x)
 
@@ -443,9 +444,15 @@ def draw_header_block(
     if mode == "motion":
         base_y = max(top_y + 72, 430) + y_offset
         hl_size = 86 if len(lines) >= 2 else 98
+        pill_fs = 28
+        pill_gap = 34
     else:
-        base_y = top_y + 38 + y_offset
-        hl_size = 54 if len(lines) >= 2 else 62
+        # v1.5.0 IG Reels safe-zone spec: top:11% (211px), left:6% (65px), ~15% smaller for sleek look
+        h_scale = float(doc_cfg.get("header_scale", 0.85))
+        base_y = max(top_y, top_y + y_offset)
+        hl_size = int(round((54 if len(lines) >= 2 else 62) * h_scale))  # ~46px / ~53px
+        pill_fs = int(round(28 * h_scale))  # ~24px
+        pill_gap = 12
 
     # Eyebrow / Pill Badge (Space Grotesk Bold uppercase +0.08em)
     if pill_text:
@@ -463,12 +470,12 @@ def draw_header_block(
             fonts,
             p_bg,
             p_fg,
-            font_size=28,
+            font_size=pill_fs,
             max_right=max_right,
             pulse_scale=1.0 + 0.03 * pulse,
             pulse_deg=0.8 * math.sin(pulse * math.pi) if pulse > 0.2 else 0.0,
         )
-        text_y = base_y + ph + (34 if mode == "motion" else 20)
+        text_y = base_y + ph + pill_gap
     else:
         text_y = base_y
 
@@ -497,7 +504,7 @@ def draw_header_block(
 
     if mode == "documentary":
         # Compact tight-fitting dark frosted backdrop chip behind headline (zero video wash!)
-        radius = int(doc_cfg.get("header_radius", 22))
+        radius = int(doc_cfg.get("header_radius", 18))
         chip_bg = rgba(doc_cfg.get("chip_bg", [15, 23, 42, 214]))
         chip_border = rgba(doc_cfg.get("chip_border", [255, 255, 255, 48]))
         chip_shadow = rgba(doc_cfg.get("chip_shadow", [0, 0, 0, 150]))
@@ -506,23 +513,22 @@ def draw_header_block(
             if is_dark
             else doc_cfg.get("chip_accent_bar_light", [255, 107, 53, 255])
         )
-        pad_right_chip = 30
-        pad_left_text = 32  # room for 7px accent bar + breathing gap
+        pad_right_chip = 24
+        pad_left_text = 26  # room for 6px accent bar + clean breathing gap
         x0 = left_x
         x1 = min(left_x + max_w, int(round(left_x + pad_left_text + widest + pad_right_chip)))
-        y0 = int(text_y - 12)
-        y1 = int(text_y + len(lines) * line_h + 14)
+        y0 = int(text_y - 10)
+        y1 = int(text_y + len(lines) * line_h + 10)
 
         sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).rounded_rectangle([x0, y0 + 8, x1, y1 + 8], radius=radius, fill=chip_shadow)
-        sh = sh.filter(ImageFilter.GaussianBlur(10))
+        ImageDraw.Draw(sh).rounded_rectangle([x0, y0 + 6, x1, y1 + 6], radius=radius, fill=chip_shadow)
+        sh = sh.filter(ImageFilter.GaussianBlur(8))
         target.alpha_composite(sh)
 
         cl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         cd = ImageDraw.Draw(cl)
         cd.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=chip_bg, outline=chip_border, width=2)
-        # Sleek 7px vertical brand accent bar on the left inside the chip
-        cd.rounded_rectangle([x0 + 13, y0 + 16, x0 + 20, y1 - 16], radius=4, fill=accent_bar)
+        cd.rounded_rectangle([x0 + 11, y0 + 12, x0 + 17, y1 - 12], radius=3, fill=accent_bar)
         target.alpha_composite(cl)
 
         d = ImageDraw.Draw(target)
@@ -594,62 +600,77 @@ def draw_kinetic_subtitle(
     mode: str,
     doc_cfg: dict = None,
 ):
-    """Kinetic typography (useVoice): unified compact dark chip in documentary mode, theme-aware in motion mode."""
+    """Kinetic typography (useVoice): bottom:21% centered max-width:78%, max 2 lines, thin dark chip."""
     if not phrase_words:
         return
     doc_cfg = doc_cfg or {}
     consistent_doc = (mode == "documentary") and bool(doc_cfg.get("consistent_caption_style", True))
     is_dark = theme.get("is_dark", True)
-    font_size = 44 if consistent_doc else (46 if mode == "documentary" else 50)
-    fsub = fonts.get("display_extrabold", font_size)
     tmp = ImageDraw.Draw(img)
 
-    tokens = [w["w"].upper() for w in phrase_words]
-    max_w = min(int(sz["max_width"]), int(sz["right_ui_limit_x"]) - int(sz["padding_left"]))
-    wrap_max_w = max_w - 52 if consistent_doc else max_w
-    space_w = 18
-
-    lines = []
-    cur_ln, cur_w = [], 0.0
-    for idx, txt in enumerate(tokens):
-        tw = measure_tracked_text(tmp, txt, fsub, font_size * -0.02)
-        if cur_ln and cur_w + space_w + tw > wrap_max_w:
-            lines.append(cur_ln)
-            cur_ln, cur_w = [(idx, txt, tw)], tw
-        else:
-            cur_w = (cur_w + space_w + tw) if cur_ln else tw
-            cur_ln.append((idx, txt, tw))
-    if cur_ln:
-        lines.append(cur_ln)
-
-    line_h = int(round(font_size * 1.30))
-    total_h = len(lines) * line_h
-    center_y = min(int(sz["y_subtitle_center"]), int(sz["bottom_y"]) - 90 - total_h // 2)
-    base_y = center_y - total_h // 2
-    center_x = (int(sz["padding_left"]) + int(sz["right_ui_limit_x"])) * 0.5  # strictly avoids right UI margin!
+    strip_punct = consistent_doc and bool(doc_cfg.get("strip_caption_punct", True))
+    tokens = []
+    for w in phrase_words:
+        tok = w["w"].upper()
+        if strip_punct:
+            tok = re.sub(r"[.,;:\u2013\u2014]+$", "", tok).strip()
+        tokens.append(tok or w["w"].upper())
 
     if consistent_doc:
-        # ONE unified broadcast caption design from 0:00 to end (compact dark chip + white text + yellow active)
+        # Exact IG Reels safe zone: centered, max-width 78% (842px), max 2 lines, thin padding, bottom: 21%
+        max_box_w = int(sz.get("max_width", 842))
+        pad_x = int(doc_cfg.get("caption_pad_x", 18))
+        pad_y = int(doc_cfg.get("caption_pad_y", 7))
+        radius = int(doc_cfg.get("caption_radius", 16))
+        max_lines = int(doc_cfg.get("caption_max_lines", 2))
+        pop_scale = float(doc_cfg.get("active_word_pop_scale", 1.07))
+        wrap_max_w = max_box_w - 2 * pad_x
+        center_x = W * 0.5
+
+        font_size = int(doc_cfg.get("caption_font_size", 40))
+        while font_size >= 28:
+            fsub = fonts.get("display_extrabold", font_size)
+            fsub_active = fonts.get("display_extrabold", int(round(font_size * pop_scale)))
+            space_w = max(11, int(round(font_size * 0.34)))
+            lines = []
+            cur_ln, cur_w = [], 0.0
+            for idx, txt in enumerate(tokens):
+                use_f = fsub_active if (idx == active_idx) else fsub
+                use_fs = int(round(font_size * pop_scale)) if (idx == active_idx) else font_size
+                tw = measure_tracked_text(tmp, txt, use_f, use_fs * -0.02)
+                if cur_ln and cur_w + space_w + tw > wrap_max_w:
+                    lines.append(cur_ln)
+                    cur_ln, cur_w = [(idx, txt, tw, idx == active_idx)], tw
+                else:
+                    cur_w = (cur_w + space_w + tw) if cur_ln else tw
+                    cur_ln.append((idx, txt, tw, idx == active_idx))
+            if cur_ln:
+                lines.append(cur_ln)
+            if len(lines) <= max_lines:
+                break
+            font_size -= 2
+
+        lines = lines[:max_lines]
+        line_h = int(round(font_size * 1.24))
+        total_h = len(lines) * line_h
         row_widths = [sum(x[2] for x in ln) + space_w * (len(ln) - 1) for ln in lines]
         max_row_w = max(row_widths, default=0.0)
-        pad_x = 26
-        pad_y = 12
-        x0 = max(int(sz["padding_left"]) - 12, int(round(center_x - max_row_w * 0.5 - pad_x)))
-        x1 = min(int(sz["right_ui_limit_x"]) + 6, int(round(center_x + max_row_w * 0.5 + pad_x)))
-        y0 = max(int(sz["top_px"]), int(round(base_y - pad_y)))
-        y1 = min(int(sz["bottom_y"]) - 4, int(round(base_y + total_h + pad_y)))
-        radius = int(doc_cfg.get("caption_radius", 22))
+
+        y1 = min(int(sz.get("y_subtitle_bottom", 1512)), int(sz["bottom_y"]) - 4)
+        y0 = max(int(sz["top_px"]), y1 - (total_h + 2 * pad_y))
+        base_y = y0 + pad_y
+        x0 = max(int(round(center_x - max_box_w * 0.5)), int(round(center_x - max_row_w * 0.5 - pad_x)))
+        x1 = min(int(round(center_x + max_box_w * 0.5)), int(round(center_x + max_row_w * 0.5 + pad_x)))
+
         cap_bg = rgba(doc_cfg.get("caption_bg", [15, 23, 42, 216]))
         cap_border = rgba(doc_cfg.get("caption_border", [255, 255, 255, 48]))
         cap_shadow = rgba(doc_cfg.get("chip_shadow", [0, 0, 0, 155]))
         inactive_col = rgba(doc_cfg.get("caption_text", [255, 255, 255, 255]))
         active_col = rgba(doc_cfg.get("caption_active", [250, 204, 21, 255]))
-        pop_scale = float(doc_cfg.get("active_word_pop_scale", 1.07))
-        fsub_active = fonts.get("display_extrabold", int(round(font_size * pop_scale)))
 
         sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).rounded_rectangle([x0, y0 + 8, x1, y1 + 8], radius=radius, fill=cap_shadow)
-        sh = sh.filter(ImageFilter.GaussianBlur(10))
+        ImageDraw.Draw(sh).rounded_rectangle([x0, y0 + 5, x1, y1 + 5], radius=radius, fill=cap_shadow)
+        sh = sh.filter(ImageFilter.GaussianBlur(7))
         img.alpha_composite(sh)
 
         pill_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -661,8 +682,7 @@ def draw_kinetic_subtitle(
             row_w = row_widths[li]
             x = center_x - row_w * 0.5
             cy = base_y + li * line_h + line_h * 0.5
-            for idx, txt, tw in ln:
-                is_act = (idx == active_idx)
+            for idx, txt, tw, is_act in ln:
                 col = active_col if is_act else inactive_col
                 draw_tracked_text(
                     d,
@@ -676,7 +696,27 @@ def draw_kinetic_subtitle(
                 x += tw + space_w
         return
 
-    # Motion mode (or legacy documentary opt-out): theme-aware highlight (#FACC15 dark, #FF6B35 light)
+    # Motion mode: theme-aware highlight (#FACC15 dark, #FF6B35 light)
+    font_size = 50
+    fsub = fonts.get("display_extrabold", font_size)
+    max_w = min(int(sz["max_width"]), int(sz["right_ui_limit_x"]) - int(sz["padding_left"]))
+    space_w = 18
+    lines, cur_ln, cur_w = [], [], 0.0
+    for idx, txt in enumerate(tokens):
+        tw = measure_tracked_text(tmp, txt, fsub, font_size * -0.02)
+        if cur_ln and cur_w + space_w + tw > max_w:
+            lines.append(cur_ln)
+            cur_ln, cur_w = [(idx, txt, tw)], tw
+        else:
+            cur_w = (cur_w + space_w + tw) if cur_ln else tw
+            cur_ln.append((idx, txt, tw))
+    if cur_ln:
+        lines.append(cur_ln)
+    line_h = int(round(font_size * 1.30))
+    total_h = len(lines) * line_h
+    center_y = min(int(sz["y_subtitle_center"]), int(sz["bottom_y"]) - 60 - total_h // 2)
+    base_y = center_y - total_h // 2
+    center_x = W * 0.5
     active_col = rgba(theme["kinetic_highlight"])
     inactive_col = (255, 255, 255, 255) if is_dark else rgba(theme["text_primary"])
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -719,19 +759,16 @@ def draw_cta_card(
     eased = ease_out_exp(enter_u)
     y_shift = int(round((1.0 - eased) * 44))
 
-    left_x = int(sz["padding_left"])
-    right_x = int(sz["right_ui_limit_x"])
-    cx = (left_x + right_x) * 0.5
-    card_w = min(int(sz["max_width"]), right_x - left_x)
+    cx = W * 0.5
+    card_w = int(sz.get("max_width", 842))
     x0 = int(cx - card_w * 0.5)
     x1 = int(cx + card_w * 0.5)
 
     use_dark_frosted_cta = (mode == "documentary") and (doc_cfg.get("cta_style", "dark_frosted") == "dark_frosted")
     if use_dark_frosted_cta:
-        # Compact lower-half dark frosted glass card (keeps faces/group photo clearly visible above!)
-        y0 = 835 + y_shift
-        y1 = 1415 + y_shift
-        y1 = min(y1, int(sz["bottom_y"]) - 35)
+        # Compact lower-half dark frosted glass card (keeps faces/framed outro photo clearly visible above!)
+        y0 = int(doc_cfg.get("cta_y0", 900)) + y_shift
+        y1 = min(int(doc_cfg.get("cta_y1", 1480)) + y_shift, int(sz["bottom_y"]) - 15)
         card_fill = rgba(doc_cfg.get("cta_bg", [15, 23, 42, 226]))
         card_border = rgba(doc_cfg.get("cta_border", [255, 255, 255, 56]))
         title_col = (255, 255, 255, 255)
@@ -964,7 +1001,8 @@ def main():
         end_punct = wd["w"][-1] in ".?!,"
         same_blk = (i + 1 < len(words)) and (words[i + 1]["block_id"] == wd["block_id"])
         gap_next = (words[i + 1]["st"] - wd["et"]) if same_blk else 9.9
-        if len(cur) >= 4 or (len(cur) >= 2 and (end_punct or gap_next > 0.30)) or not same_blk or i == len(words) - 1:
+        cur_chars = sum(len(x["w"]) for x in cur) + max(0, len(cur) - 1)
+        if len(cur) >= 4 or cur_chars >= 28 or (len(cur) >= 2 and (end_punct or gap_next > 0.30)) or not same_blk or i == len(words) - 1:
             phrases.append({"words": cur, "st": cur[0]["st"], "et": cur[-1]["et"], "block_id": wd["block_id"]})
             cur = []
 
@@ -1126,11 +1164,11 @@ def main():
                 img,
                 lbl,
                 int(sz["padding_left"]),
-                top_y + 38,
+                top_y,
                 f_mgr,
                 p_bg,
                 p_fg,
-                font_size=26,
+                font_size=int(round(26 * float(doc_cfg.get("header_scale", 0.85)))),
                 max_right=int(sz["right_ui_limit_x"]),
                 pulse_scale=1.0 + 0.03 * pulse,
             )

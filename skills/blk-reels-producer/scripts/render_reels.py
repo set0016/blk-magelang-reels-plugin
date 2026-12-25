@@ -20,6 +20,8 @@ import re
 import statistics
 import subprocess
 
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
+
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
 DEFAULT_CINEMATIC_GRADE = {
@@ -31,7 +33,7 @@ DEFAULT_CINEMATIC_GRADE = {
     "max_gamma_shift": 0.16,
     "wb_strength": 0.55,
     "max_wb_shift": 0.08,
-    "target_sat": 34.0,
+    "target_sat": 22.0,
     "max_sat_shift": 0.14,
     "curves": "m='0/0.025 0.25/0.22 0.5/0.51 0.75/0.78 1/0.97'",
     "colorbalance": "rs=-0.020:gs=0.000:bs=0.028:rm=0.016:gm=0.008:bm=-0.010:rh=0.024:gh=0.008:bh=-0.018",
@@ -150,6 +152,41 @@ def measure_clip_color_stats(src_path: str, src_ss: float, dur: float, is_image:
     }
 
 
+def precompose_framed_image(src_path: str, out_png: str, frame_y: int = 860, max_fh: int = 860, trim_top_px: int = 0) -> str:
+    """Pre-compose blurred-backdrop + sharp rounded card ONCE in PIL (~16x faster than per-frame FFmpeg gblur)."""
+    W, H = 1080, 1920
+    with Image.open(src_path) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        if trim_top_px > 0 and trim_top_px < im.height // 2:
+            im = im.crop((0, trim_top_px, im.width, im.height))
+        iw, ih = im.size
+        sw, sh_bg = W // 4, H // 4
+        bg_scale = max(sw / iw, sh_bg / ih)
+        bw, bh = int(round(iw * bg_scale)), int(round(ih * bg_scale))
+        bg = im.resize((bw, bh), Image.Resampling.BILINEAR)
+        bl, bt = (bw - sw) // 2, (bh - sh_bg) // 2
+        bg = bg.crop((bl, bt, bl + sw, bt + sh_bg)).filter(ImageFilter.GaussianBlur(9))
+        bg = bg.resize((W, H), Image.Resampling.BILINEAR).convert("RGBA")
+        bg = Image.alpha_composite(bg, Image.new("RGBA", (W, H), (15, 23, 42, 118)))
+
+        max_fw = 1016
+        f_scale = min(max_fw / iw, max_fh / ih)
+        fw, fh = int(round(iw * f_scale)), int(round(ih * f_scale))
+        fg = im.resize((fw, fh), Image.Resampling.LANCZOS)
+        fx = (W - fw) // 2
+        fy = max(215, min(1510 - fh, int(frame_y - fh // 2)))
+
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle([fx - 4, fy + 12, fx + fw + 4, fy + fh + 18], radius=24, fill=(0, 0, 0, 138))
+        bg = Image.alpha_composite(bg, sh.filter(ImageFilter.GaussianBlur(16)))
+        mask = Image.new("L", (fw, fh), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, fw, fh], radius=20, fill=255)
+        bg.paste(fg, (fx, fy), mask)
+        ImageDraw.Draw(bg).rounded_rectangle([fx, fy, fx + fw, fy + fh], radius=20, outline=(255, 255, 255, 210), width=4)
+        bg.convert("RGB").save(out_png)
+    return out_png
+
+
 def build_color_filters(src_path: str, src_ss: float, dur: float, grade_cfg: dict, use_grade: bool, use_norm: bool, is_image: bool = False):
     filters = []
     notes = []
@@ -187,7 +224,7 @@ def build_color_filters(src_path: str, src_ss: float, dur: float, grade_cfg: dic
 
             sat_note = ""
             if grade_cfg.get("auto_normalize_saturation", True):
-                t_sat = float(grade_cfg.get("target_sat", 34.0))
+                t_sat = float(grade_cfg.get("target_sat", 22.0))
                 max_s = float(grade_cfg.get("max_sat_shift", 0.14))
                 sat_mult = clamp(1.0 + (t_sat - st["satavg"]) / 60.0 * 0.45, 1.0 - max_s, 1.0 + max_s)
                 sat_note = f",S={st['satavg']:.0f}x{sat_mult:.2f}"
@@ -290,11 +327,15 @@ def main():
         for k, it in enumerate(items):
             share = (b_end - b_start) * (float(it.get("weight", 1.0)) / w_sum)
             t_next = b_end if k == len(items) - 1 else (cur_t + share)
+            frame_y = int(it.get("frame_y", 860))
+            default_fh = min(860, max(440, int((frame_y - 220) * 1.9))) if frame_y < 700 else 860
             raw_clips.append({
                 "cid": it["clip_id"],
                 "src_ss": float(it.get("src_ss", 0.0)),
                 "crop_x": float(it.get("crop_x", 0.5)),
                 "fit": it.get("fit", "cover"),
+                "frame_y": frame_y,
+                "frame_max_h": int(it.get("frame_max_h", default_fh)),
                 "trim_top_px": int(it.get("trim_top_px", 0)),
                 "t_start": cur_t,
                 "t_end": t_next,
@@ -345,6 +386,8 @@ def main():
             "src_ss": src_ss,
             "crop_x": clamp(rc["crop_x"], 0.0, 1.0),
             "fit": rc["fit"],
+            "frame_y": rc["frame_y"],
+            "frame_max_h": rc["frame_max_h"],
             "trim_top_px": max(0, rc["trim_top_px"]),
             "gross_dur": gross_dur,
             "n_frames": n_frames,
@@ -408,16 +451,21 @@ def main():
         )
         pre_trim = f"crop=iw:ih-{trim_top}:0:{trim_top}," if trim_top > 0 else ""
 
-        if seg["fit"] == "framed":
-            # Blurred full-bleed backdrop + sharp centered foreground card (zero face cropping!)
-            fg_note = "framed"
+        if seg["fit"] == "framed" and seg["is_image"]:
+            fg_note = f"framed(pil,y={seg['frame_y']})"
+            framed_png = os.path.join(seg_dir, f"framed_{seg['idx']:02d}.png")
+            precompose_framed_image(seg["src"], framed_png, frame_y=seg["frame_y"], max_fh=seg["frame_max_h"], trim_top_px=trim_top)
+            inp = ["-loop", "1", "-framerate", str(fps), "-t", f"{dur + 0.5:.3f}", "-i", framed_png]
+            vf_args = ["-vf", f"setsar=1,{post_chain}"]
+        elif seg["fit"] == "framed":
+            fg_note = f"framed(vid,y={seg['frame_y']})"
             fc_seg = (
                 f"[0:v]{pre_trim}setsar=1,split=2[bg_in][fg_in];"
-                f"[bg_in]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-                f"gblur=sigma=34,eq=brightness=-0.16:saturation=0.90[bg];"
-                f"[fg_in]scale=1016:860:force_original_aspect_ratio=decrease,"
+                f"[bg_in]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
+                f"gblur=sigma=9,scale=1080:1920:flags=bilinear,eq=brightness=-0.16:saturation=0.90[bg];"
+                f"[fg_in]scale=1016:{seg['frame_max_h']}:force_original_aspect_ratio=decrease,"
                 f"pad=iw+8:ih+8:4:4:color=white@0.85[fg];"
-                f"[bg][fg]overlay=(W-w)/2:860-h/2,{post_chain}[vout]"
+                f"[bg][fg]overlay=(W-w)/2:max(215\\,min(1510-h\\,{seg['frame_y']}-h/2)),{post_chain}[vout]"
             )
             vf_args = ["-filter_complex", fc_seg, "-map", "[vout]"]
         else:
@@ -540,6 +588,7 @@ def main():
     fc.append(f"[{ov_idx}:v]fps={fps},format=rgba[ov]")
     fc.append(
         f"{cur_lbl}[ov]overlay=0:0:shortest=1,"
+        f"tpad=stop_mode=clone:stop_duration=0.25,"
         f"fade=t=in:st=0:d=0.20:color=black,"
         f"fade=t=out:st={fade_out_st:.3f}:d=0.50:color=black[vfinal]"
     )

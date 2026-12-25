@@ -140,6 +140,26 @@ def master_with_linear_loudnorm(raw_wav: str, out_mp3: str, target_lufs: float, 
     return "single-pass-fallback"
 
 
+def make_whoosh_sfx(dur: float = 0.18, sr: int = SR, db: float = -22.0) -> np.ndarray:
+    """Procedural soft broadcast transition whoosh (zero external SFX files needed)."""
+    n = max(1, int(round(dur * sr)))
+    rng = np.random.default_rng(7)
+    noise_l = rng.normal(0.0, 1.0, n).astype(np.float32)
+    noise_r = rng.normal(0.0, 1.0, n).astype(np.float32)
+    # Two-band airy sweep blend (low-mid entering -> airy high exiting)
+    env = np.maximum(0.0, np.sin(np.linspace(0.0, np.pi, n, dtype=np.float32))) ** 1.6
+    t = np.linspace(0.0, 1.0, n, dtype=np.float32)
+    low_l = bfilt(noise_l, [280.0, 1100.0], "band", 2)
+    low_r = bfilt(noise_r, [280.0, 1100.0], "band", 2)
+    hi_l = bfilt(noise_l, [900.0, 3200.0], "band", 2)
+    hi_r = bfilt(noise_r, [900.0, 3200.0], "band", 2)
+    s_l = ((1.0 - t) * low_l + t * hi_l) * env
+    s_r = ((1.0 - t) * low_r + t * hi_r) * env
+    peak = max(float(np.max(np.abs(s_l))), float(np.max(np.abs(s_r))), 1e-6)
+    amp = db_to_lin(db)
+    return np.stack([s_l / peak * amp, s_r / peak * amp], axis=-1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--vo-plan", required=True, help="Path to vo_schedule.json")
@@ -147,6 +167,7 @@ def main():
     ap.add_argument("--brand", default=None, help="Optional brand.json (defaults to bundled resources/brand.json)")
     ap.add_argument("--out", required=True, help="Output mastered MP3 path")
     ap.add_argument("--vocal-bgm", action="store_true", help="Preset for vocal songs: deeper duck (-17.5dB) & stronger mid-scoop during VO")
+    ap.add_argument("--transition-sfx", action="store_true", help="Add subtle procedural whoosh (-22dB) at major block transitions")
     ap.add_argument("--ramp-down", type=float, default=None, help="Override fade-down duration before VO (sec)")
     ap.add_argument("--ramp-up", type=float, default=None, help="Override swell-up duration after VO (sec)")
     ap.add_argument("--duck-db", type=float, default=None, help="Override BGM level under VO (dB)")
@@ -221,6 +242,24 @@ def main():
     mix_l = vo[:, 0] * 1.05 + bgm_clean_l * gain
     mix_r = vo[:, 1] * 1.05 + bgm_clean_r * gain
 
+    sfx_count = 0
+    if args.transition_sfx:
+        sfx_db = float(mix_cfg.get("transition_sfx_db", -22.0))
+        sfx_dur = float(mix_cfg.get("transition_sfx_dur", 0.18))
+        whoosh = make_whoosh_sfx(sfx_dur, SR, sfx_db)
+        sched = vp.get("schedule", [])
+        for i in range(1, len(sched)):
+            prev_b, cur_b = sched[i - 1], sched[i]
+            if prev_b.get("type") != cur_b.get("type") or cur_b.get("id") == "cta":
+                t_hit = float(cur_b["start"]) - sfx_dur * 0.5
+                if 0.5 <= t_hit <= (total_dur - 1.0):
+                    s0 = int(round(t_hit * SR))
+                    L = min(len(whoosh), n_samples - s0)
+                    if L > 0:
+                        mix_l[s0:s0 + L] += whoosh[:L, 0]
+                        mix_r[s0:s0 + L] += whoosh[:L, 1]
+                        sfx_count += 1
+
     peak = max(float(np.max(np.abs(mix_l))), float(np.max(np.abs(mix_r))), 1e-6)
     if peak > 0.92:
         mix_l *= 0.92 / peak
@@ -235,7 +274,7 @@ def main():
     max_slope = float(np.max(np.abs(np.diff(gain_db))) * SR) if len(gain_db) > 1 else 0.0
     print(
         f"SUCCESS! Smooth audio mix saved -> {args.out} "
-        f"(vocal_bgm={args.vocal_bgm}, duck={duck_db}dB, mid_scoop={mid_scoop:.2f}, swell={swell_db}dB, "
+        f"(vocal_bgm={args.vocal_bgm}, sfx_whoosh={sfx_count}, duck={duck_db}dB, mid_scoop={mid_scoop:.2f}, swell={swell_db}dB, "
         f"ramp_down={ramp_dn:.2f}s, ramp_up={ramp_up:.2f}s, dB-domain S-curve, max_slope={max_slope:.1f}dB/s, loudnorm={mode})"
     )
 
