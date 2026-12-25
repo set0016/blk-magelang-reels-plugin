@@ -2,9 +2,12 @@
 
 Plugin resmi Antigravity untuk memproduksi video **Instagram Reels & TikTok (9:16, `1080×1920`, `60 fps` final / `30 fps` draft)** **BLK Kabupaten Magelang (`@blkmagelang`)** menggunakan **BLK Magelang Reels Design System** (`Electric Cobalt` & `Cloud Mist`).
 
-## Fitur Utama (v1.8.0)
+## Fitur Utama (v1.9.0)
+- **Gerak Sinematik Bebas *Jedut-Jedut* (`slowmo`, `fast`, `static`, & Custom `speed`):**
+  - Efek *beat-pump/zoom-kick* pada video selama `music_break` **dihapus total** (`video_beat_pump: false`).
+  - Diganti gerak sinematik halus berbasis *speed ramp*: **`slowmo`** otomatis FPS-aware (`0.62x` untuk footage `>=48fps`, `0.80x` untuk `30fps`), **`fast`** (`1.40x`), **`static`** (diam bersih), `in`/`out` lembut (`3–3.8%`), serta dukungan `"speed"` manual (`0.50x–2.00x`) yang otomatis di-*clamp* ke durasi sumber (alias lama `break_in`/`break_pulse` otomatis dipetakan ke `slowmo`/`fast`).
 - **Pipeline GPU NVIDIA Penuh (`CUDA Decode` + Zero-Copy `overlay_cuda` → `h264_nvenc`):**
-  - Decode hardware `-hwaccel cuda` aktif di **Stage A, B, dan Stage C**, dipadukan **zero-copy `overlay_cuda` (`yuva420p`) langsung ke `h264_nvenc`** dengan metadata `bt709` via `-bsf:v h264_metadata` (tanpa unduh PCIe balik ke CPU), *single-pass* BT.709 `scale` pada klip `cover`, **4 worker Stage A NVENC**, dan **2 worker Stage B paralel** — lengkap dengan *fallback* CPU otomatis tiap tahap.
+  - Decode hardware `-hwaccel cuda` aktif di **Stage A, B, dan Stage C**, dipadukan **zero-copy `overlay_cuda` (`yuva420p`) langsung ke `h264_nvenc`** (`-cq 23 -maxrate 12M -bufsize 24M`, metadata `bt709` via `-bsf:v h264_metadata`), *single-pass* BT.709 `scale` pada klip `cover`, **4 worker Stage A NVENC**, dan **2 worker Stage B paralel** — lengkap dengan *fallback* CPU otomatis tiap tahap.
   - Tips **NVIDIA GTX 10-series (Pascal, driver max `581.x` / API `13.0`)**: gunakan **FFmpeg `7.1.1`** (`winget install Gyan.FFmpeg --version 7.1.1` + `winget pin add Gyan.FFmpeg`) agar `h264_nvenc` aktif penuh.
 - **Color Grading Seragam Anti-Blontang (`BT.709 TV Range` + 6-Metric Convergence):**
   - Normalisasi `scale=in_range=auto:out_range=tv:out_color_matrix=bt709,format=yuv420p` dijalankan **sebelum `signalstats` dan `lutyuv`** sehingga JPG full-range (`0..255`) dan MOV TV-range (`16..235`) masuk di ruang warna identik.

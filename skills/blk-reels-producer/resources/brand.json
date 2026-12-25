@@ -191,6 +191,11 @@
     "easing": "Easing.out(Easing.exp)",
     "beat_scale": [1.0, 1.05],
     "beat_rotation_deg": 1.5,
+    "video_beat_pump": false,
+    "video_motion_modes": ["in", "out", "slowmo", "fast", "static"],
+    "slowmo_speed_60fps": 0.62,
+    "slowmo_speed_30fps": 0.80,
+    "fast_speed": 1.40,
     "transition_frames_60fps": [10, 12],
     "transitions": ["slideleft", "slideright", "wipeleft", "wiperight"],
     "theme_alternate_sec": [3, 5]

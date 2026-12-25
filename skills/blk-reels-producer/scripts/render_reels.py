@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.8.0.
+"""Render 1080x1920 Reels video (60 fps final / 30 fps draft, bt709 SDR) — v1.9.0.
 
 Key upgrades:
+- Zero "jedut-jedut" (beat-pump/zoom-kick completely removed from video clips)
+- Authentic cinematic motion modes: FPS-aware slowmo (0.62x @ >=48fps / 0.80x @ <48fps),
+  fast/speedup (1.40x), static, smooth push-in (in), smooth pull-out (out), plus custom
+  per-clip "speed" (0.50x-2.00x) auto-clamped to source duration (legacy break_in/break_pulse
+  map cleanly to slowmo/fast)
 - Full NVIDIA GPU offload: CUDA decode (-hwaccel cuda) across Stage A, B, and Stage C +
-  zero-copy overlay_cuda (yuva420p) -> h264_nvenc (no PCIe download, bt709 via h264_metadata) +
-  automatic safe CPU fallback on every stage
-- Merged single-pass BT.709 TV-range scale on standard cover clips (eliminates redundant swscale)
-- 4 parallel NVENC workers on Stage A + 2 parallel Stage B chunk workers
-- Zero "blontang-blontang" multi-camera matching: BT.709 TV range before signalstats & lutyuv,
-  6-metric percentile+WB+sat convergence, warm-editorial cinema tint, per-panel collage normalization
-- Head-safe upper-third cover crop (v_bias=0.30), 2-3 photo landscape collage, framed & trim_top_px
+  zero-copy overlay_cuda (yuva420p) -> h264_nvenc (bt709 via h264_metadata, capped -cq 23 -maxrate 12M)
+- Zero "blontang-blontang" multi-camera matching (BT.709 TV range, 6-metric convergence,
+  per-panel collage normalization), head-safe upper-third cover crop (v_bias=0.30)
 """
 import argparse
 import concurrent.futures
@@ -68,6 +69,33 @@ def probe_dur(path: str) -> float:
         "-of", "default=nw=1:nk=1", path,
     ], text=True).strip()
     return float(out)
+
+
+def probe_video_fps(path: str) -> float:
+    """Return source video FPS (prefer avg_frame_rate, fallback r_frame_rate, then 30.0)."""
+    try:
+        out = subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=avg_frame_rate,r_frame_rate",
+            "-of", "json", path,
+        ], text=True)
+        st = (json.loads(out).get("streams") or [{}])[0]
+        for key in ("avg_frame_rate", "r_frame_rate"):
+            val = (st.get(key) or "").strip()
+            if "/" in val:
+                num_s, den_s = val.split("/", 1)
+                num, den = float(num_s), float(den_s)
+                if den > 0 and num > 0:
+                    fps_v = num / den
+                    if 1.0 <= fps_v <= 240.0:
+                        return fps_v
+            elif val:
+                fps_v = float(val)
+                if 1.0 <= fps_v <= 240.0:
+                    return fps_v
+    except Exception:
+        pass
+    return 30.0
 
 
 def probe_color_info(path: str) -> dict:
@@ -586,7 +614,8 @@ def main():
                 "trim_top_px": int(it.get("trim_top_px", 0)),
                 "t_start": cur_t,
                 "t_end": t_next,
-                "motion": it.get("motion", "break_in" if is_break else ("in" if len(raw_clips) % 2 == 0 else "out")),
+                "motion": it.get("motion", ("slowmo" if k % 2 == 0 else "fast") if is_break else ("in" if len(raw_clips) % 2 == 0 else "out")),
+                "speed": it.get("speed", None),
                 "transition": it.get("transition", "slideleft"),
                 "trans_dur": float(it.get("trans_dur", default_trans_dur)),
                 "is_break": is_break,
@@ -623,11 +652,37 @@ def main():
         gross_dur = n_frames / float(fps)
 
         src_path, is_image, src_dur = resolve_path(rc["cid"])
-        src_ss = 0.0 if is_image else rc["src_ss"]
-        if not is_image and src_ss + gross_dur > src_dur - 0.12:
-            src_ss = max(0.0, src_dur - gross_dur - 0.12)
-
         extra_paths = [resolve_path(ec)[0] for ec in rc["extra_clip_ids"] if ec in meta]
+
+        # Normalize legacy beat-pump motion aliases to smooth cinematic modes (zero jedut-jedut!)
+        mot = str(rc["motion"] or "in").strip().lower()
+        mot = {
+            "break_in": "slowmo",
+            "break_pulse": "fast",
+            "speedup": "fast",
+            "still": "static",
+        }.get(mot, mot)
+
+        if is_image or (rc["fit"] == "collage" and extra_paths):
+            speed = 1.0
+        elif rc["speed"] is not None:
+            speed = clamp(float(rc["speed"]), 0.50, 2.00)
+        elif mot == "slowmo":
+            src_fps = probe_video_fps(src_path)
+            speed = 0.62 if src_fps >= 48.0 else 0.80
+        elif mot == "fast":
+            speed = 1.40
+        else:
+            speed = 1.0
+
+        src_need = gross_dur * speed
+        src_ss = 0.0 if is_image else rc["src_ss"]
+        if not is_image:
+            if src_dur > 0.2 and src_need > src_dur - 0.15:
+                speed = clamp((src_dur - 0.15) / gross_dur, 0.50, speed)
+                src_need = gross_dur * speed
+            if src_ss + src_need > src_dur - 0.12:
+                src_ss = max(0.0, src_dur - src_need - 0.12)
 
         segments.append({
             "idx": i,
@@ -644,7 +699,9 @@ def main():
             "trim_top_px": max(0, rc["trim_top_px"]),
             "gross_dur": gross_dur,
             "n_frames": n_frames,
-            "motion": rc["motion"],
+            "motion": mot,
+            "speed": round(speed, 3),
+            "src_need": src_need,
             "transition": rc["transition"],
             "trans_dur": d_i,
             "is_break": rc["is_break"],
@@ -678,28 +735,34 @@ def main():
                 pass
 
         dur = seg["gross_dur"]
+        src_read_dur = float(seg["src_need"])
         mot = seg["motion"]
+        spd = float(seg["speed"])
         cx = seg["crop_x"]
         trim_top = seg["trim_top_px"]
 
-        if mot == "break_in":
-            z_expr = f"1.010+0.075*min(1\\,t/{dur:.4f})+0.030*exp(-t*10)"
-        elif mot == "break_pulse":
-            z_expr = "1.020+0.055*exp(-mod(t\\,0.50)*12)"
+        # Smooth cinematic drifts only (no beat-pump / zoom-kick / jedut-jedut)
+        if mot == "static":
+            z_expr = None
+        elif mot == "slowmo":
+            z_expr = f"1.004+0.030*min(1\\,t/{dur:.4f})"
+        elif mot == "fast":
+            z_expr = f"max(1.004\\,1.036-0.032*(t/{dur:.4f}))"
         elif mot == "out":
-            z_expr = f"max(1.004\\,1.052-0.048*(t/{dur:.4f}))"
+            z_expr = f"max(1.004\\,1.042-0.038*(t/{dur:.4f}))"
         else:
-            z_expr = f"1.004+0.048*min(1\\,t/{dur:.4f})"
+            z_expr = f"1.004+0.038*min(1\\,t/{dur:.4f})"
 
         zoom_pix = "nv12" if fast_enc == "h264_qsv" else "yuv420p"
-        post_fps_zoom = ",".join([
-            f"fps={fps}",
-            f"settb=1/{fps}",
-            "setpts=PTS-STARTPTS",
-            f"scale=w='max(1080\\,trunc(1080*({z_expr})/2)*2)':h='max(1920\\,trunc(1920*({z_expr})/2)*2)':eval=frame:flags=fast_bilinear",
-            "crop=1080:1920",
-            f"format={zoom_pix}",
-        ])
+        pts_filter = f"setpts=(PTS-STARTPTS)/{spd:.4f}" if abs(spd - 1.0) > 0.01 else "setpts=PTS-STARTPTS"
+        post_parts = [pts_filter, f"fps={fps}", f"settb=1/{fps}", "setpts=PTS-STARTPTS"]
+        if z_expr is not None:
+            post_parts.extend([
+                f"scale=w='max(1080\\,trunc(1080*({z_expr})/2)*2)':h='max(1920\\,trunc(1920*({z_expr})/2)*2)':eval=frame:flags=fast_bilinear",
+                "crop=1080:1920",
+            ])
+        post_parts.append(f"format={zoom_pix}")
+        post_fps_zoom = ",".join(post_parts)
 
         pre_trim = f"crop=iw:ih-{trim_top}:0:{trim_top}," if trim_top > 0 else ""
         use_hw_dec_this = bool(hw_dec) and (not seg["is_image"]) and not (seg["fit"] == "collage" and seg["extra_paths"])
@@ -760,11 +823,11 @@ def main():
         elif seg["fit"] == "framed":
             fg_note = f"framed(vid,y={seg['frame_y']})"
             color_filters, note = build_color_filters(
-                seg["src"], seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
+                seg["src"], seg["src_ss"], src_read_dur, grade_cfg, use_grade, use_norm,
                 is_image=False, fast_yuv=fast_yuv,
             )
             pre_grade_chain = ",".join(color_filters)
-            inp = ["-ss", f"{seg['src_ss']:.3f}", "-t", f"{dur + 0.8:.3f}", "-i", seg["src"]]
+            inp = ["-ss", f"{seg['src_ss']:.3f}", "-t", f"{src_read_dur + 0.8:.3f}", "-i", seg["src"]]
             fc_seg = (
                 f"[0:v]{pre_trim}setsar=1,split=2[bg_in][fg_in];"
                 f"[bg_in]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
@@ -777,14 +840,14 @@ def main():
         else:
             fg_note = "cover"
             color_filters, note = build_color_filters(
-                seg["src"], seg["src_ss"], dur, grade_cfg, use_grade, use_norm,
+                seg["src"], seg["src_ss"], dur if seg["is_image"] else src_read_dur, grade_cfg, use_grade, use_norm,
                 is_image=seg["is_image"], fast_yuv=fast_yuv, skip_range_scale=True,
             )
             pre_grade_chain = ",".join(color_filters)
             inp = (
                 ["-loop", "1", "-framerate", "30", "-t", f"{dur + 0.5:.3f}", "-i", seg["src"]]
                 if seg["is_image"]
-                else ["-ss", f"{seg['src_ss']:.3f}", "-t", f"{dur + 0.8:.3f}", "-i", seg["src"]]
+                else ["-ss", f"{seg['src_ss']:.3f}", "-t", f"{src_read_dur + 0.8:.3f}", "-i", seg["src"]]
             )
             vf_str = (
                 f"{pre_trim}scale=1080:1920:force_original_aspect_ratio=increase:in_range=auto:out_range=tv:out_color_matrix=bt709:flags=fast_bilinear,"
@@ -812,7 +875,8 @@ def main():
             else:
                 raise
         trim_tag = f" trimTop={trim_top}" if trim_top > 0 else ""
-        print(f"  OK seg_{seg['idx']:02d} ({seg['cid']}, {seg['n_frames']}f, {fg_note}{trim_tag}) [{note}]", flush=True)
+        spd_tag = f" {mot} {spd:.2f}x" if abs(spd - 1.0) > 0.01 else f" {mot}"
+        print(f"  OK seg_{seg['idx']:02d} ({seg['cid']}, {seg['n_frames']}f, {fg_note}{spd_tag}{trim_tag}) [{note}]", flush=True)
         return seg["idx"], out_seg
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:

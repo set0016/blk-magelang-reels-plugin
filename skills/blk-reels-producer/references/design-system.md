@@ -77,12 +77,13 @@ Seluruh teks utama, judul, subtitle, kartu, dan tombol CTA **WAJIB** mengikuti l
 ## 4. Gaya Desain, Layout & Fisika Animasi (Reels Factory Style)
 
 - **Kurva Easing Utama:** `Easing.out(Easing.exp)` untuk semua *slide-up*, *scale-pop*, dan perpindahan kartu (menyentak cepat lalu melambat halus — hindari *linear* atau *fade-in* lambat).
-- **Sinkronisasi Beat (`useBeat`):** Elemen lingkaran halo, badge urgensi, dan tombol CTA berdenyut tipis (`scale 1.0 → 1.05`, rotasi `±1.5deg`) mengikuti BPM musik.
+- **Sinkronisasi Beat (`useBeat` — Khusus Overlay):** Elemen lingkaran halo, badge urgensi, dan tombol CTA berdenyut sangat tipis (`scale 1.0 → 1.05`, rotasi `±1.5deg`) mengikuti BPM musik.
+- **Gerak Video Sinematik Bebas *Jedut-Jedut* (`v1.9.0`, `video_beat_pump: false`):** **Dilarang** memasang efek zoom *jedut-jedut* / *beat-pump* pada klip video selama `music_break`. Gunakan gerak sinematik halus: **`slowmo`** (`0.62x` otomatis pada footage `>=48fps` / `0.80x` pada `30fps`), **`fast`** (`1.40x`), **`static`** (diam bersih), `in`/`out` lembut (`3–3.8%`), serta dukungan `"speed"` manual (`0.50x–2.00x`).
 - **Tipografi Kinetik (`useVoice`):** Kata muncul atau berganti warna ke `#FACC15` (di latar gelap) / `#FF6B35` (di latar terang) tepat saat diucapkan di VO (`timestamps.json`).
 - **Transisi Antar Scene:** Cepat dan tegas (`10–12 frame` di `60 fps`) memakai `slide` atau `wipe` — jangan pakai crossfade lambat.
 - **Komposisi Objek / Cutout:**
   - Gunakan cutout PNG transparan atau ilustrasi vektor bersih di depan *shape/arch* kontras (khusus **Mode Motion Graphics** yang memakai 3-zone radial gradient penuh).
-  - Untuk **Mode Dokumentasi Kegiatan (`v1.7.0`):**
+  - Untuk **Mode Dokumentasi Kegiatan (`v1.9.0`):**
     - **Tanpa Overlay Biru/Putih Transparan (`edge_scrim: false`):** Jangan menutupi video asli dengan *wash*/gradasi biru atau putih transparan.
     - **Color Grading Sinematik Seragam Anti-Blontang Multi-Kamera:** Seluruh klip (VO, `music_break`, foto tunggal, maupun tiap panel kolase) dinormalisasi ke **BT.709 TV range (`16–235`)** terlebih dulu, lalu melewati **konvergensi 6 metrik (`YLOW`, `YAVG`, `YHIGH`, `UAVG`, `VAVG`, `SATAVG`)** + *white balance* chroma (`±14` YUV) + *warm editorial cinema tint* (`U=-2.2, V=+2.4`) + S-curve/contrast/vignette identik. Klip/foto landscape diutamakan memakai `"fit": "collage"` (2–3 foto ditumpuk penuh dengan *head-safe crop* `v_bias=0.30`) atau `"fit": "framed"` + `"trim_top_px"`.
     - **Backdrop Chip Ringkas, Exit Animation & Dark Frosted CTA:** Headline (maks 2 baris) dibungkus *rounded dark frosted chip* rapat (`#0F172A @ 84%`, aksen bar vertikal kiri `6px` kuning/coral) dengan animasi masuk `Easing.out(Easing.exp)` dan keluar halus (`0.15s`). Kartu CTA penutup menggunakan **dark frosted glass ringkas** (`y=960–1540`, lebar `78%`) agar wajah peserta di atasnya tetap terlihat jelas.
