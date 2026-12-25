@@ -35,12 +35,16 @@ Place `PlusJakartaSans-ExtraBold.ttf`, `PlusJakartaSans-Bold.ttf`, and `SpaceGro
 
 Read [references/design-system.md](./references/design-system.md) for the mandatory visual specification, [references/humas-diy-playbook.md](./references/humas-diy-playbook.md) for copywriting/hook formulas, and [references/capcut-transitions.md](./references/capcut-transitions.md) for fast `slide`/`wipe` transition choreography before designing `timeline.json`.
 
-### Step 1: Curate Clips from Google Drive
-Run [scripts/curate_drive_clips.py](./scripts/curate_drive_clips.py) against the target Google Drive folder ID (e.g., `Las/` or any other kejuruan folder):
+### Step 1: Curate Clips & Photos (Google Drive OR Local Folder)
+Run [scripts/curate_drive_clips.py](./scripts/curate_drive_clips.py) against a Google Drive folder ID (`--folder-id`) **or** a local folder (`--local-dir`, supports hybrid videos + photos with `--build-photo-clips`):
 ```bash
+# Google Drive mode
 python scripts/curate_drive_clips.py --folder-id <DRIVE_FOLDER_ID> --out-dir ./blk_work/clips --max-clips 30
+
+# Local folder mode (hybrid videos + photos + optional Ken Burns clips)
+python scripts/curate_drive_clips.py --local-dir ./footage --out-dir ./blk_work/clips --build-photo-clips all
 ```
-Visually inspect the generated contact sheets (`sheet_*.jpg`) to select the sharpest, best-framed portrait moments (skip overexposed, blurry, or sideways clips).
+Visually inspect the generated contact sheets (`sheets/*.jpg`) to select the sharpest moments. For landscape/group clips or photos, set `"fit": "framed"` in `timeline.json` (and `"trim_top_px": N` to crop corner camera watermarks cleanly).
 
 ### Step 2: Fetch YouTube Music Audio via `yt-dlp`
 Run [scripts/fetch_youtube_audio.py](./scripts/fetch_youtube_audio.py) using a YouTube URL, a search query, or a Drive/local fallback (automatically falls back to `python -m yt_dlp` if `yt-dlp` is not on `PATH`):
@@ -65,33 +69,33 @@ Create `./blk_work/timeline.json` (see [examples/timeline_las_magelang.json](./e
 6. **Written-out Indonesian numbers/dates for TTS:** Write dates as Indonesian words in `tts_text`.
 7. **Fast `slide`/`wipe` Transitions:** Assign snappy `slideleft`, `slideright`, `wipeleft`, or `wiperight` transitions (`trans_dur: 0.17s–0.20s`, i.e., **10–12 frames at 60 fps**). Avoid slow crossfades.
 
-### Step 4: Generate Modular Female Host VO & Dynamic Keyframe Audio Mix
-1. Generate segmented Indonesian female host voiceover (`gemini-3.8-flash-tts`, voice `Aoede`) + word-level timestamps (`gemini-transcribe-1`) + clean silence during every `music_break`:
+### Step 4: Generate 3-RPM-Safe Modular VO & Dynamic Keyframe Audio Mix
+1. Generate segmented Indonesian female news-anchor voiceover with persistent **3-RPM sliding-window rate gate**, SHA-256 disk cache, auto-chunking (`<=220` words/call), smart RPM-vs-RPD 429 handling (`gemini-3.8-flash-tts` → `gemini-3.8-flash-lite-tts` → free local `edge-tts` `id-ID-GadisNeural` fallback), retryable `gemini-transcribe-1` word timestamps, and exact `--target-dur` calibration (`--brand` defaults automatically to bundled `resources/brand.json`):
    ```bash
-   python scripts/generate_modular_vo.py --timeline ./blk_work/timeline.json --brand resources/brand.json --out-dir ./blk_work/vo
+   python scripts/generate_modular_vo.py --timeline ./blk_work/timeline.json --rpm 3 --target-dur 60 --update-timeline --out-dir ./blk_work/vo
    ```
-2. Mix VO + YouTube BGM with smooth *dB-domain $C^2$ S-curve* volume automation (`-15.5 dB` ducked under VO with `1.10s` gradual fade-down, smooth `1.35s` swell-up to `-2.0 dB` during every `music_break`, early intro clamping, short-gap bridging, and two-pass linear `-14 LUFS` mastering!):
+2. Mix VO + YouTube BGM with smooth *dB-domain $C^2$ S-curve* volume automation (add `--vocal-bgm` for songs with singing vocals to apply `-17.5 dB` duck + `0.45` mid-scoop during VO while keeping full `-2.0 dB` swell during breaks):
    ```bash
-   python scripts/mix_dynamic_audio.py --vo-plan ./blk_work/vo/vo_schedule.json --bgm ./blk_work/bgm.wav --brand resources/brand.json --out ./blk_work/final_audio.mp3
+   python scripts/mix_dynamic_audio.py --vo-plan ./blk_work/vo/vo_schedule.json --bgm ./blk_work/bgm.wav --vocal-bgm --out ./blk_work/final_audio.mp3
    ```
 3. **Mandatory Audio Check:** Listen to `./blk_work/final_audio.mp3` to verify natural Indonesian presenter intonation, smooth NO-VO music swells, and zero clipping.
 
-### Step 5: Render Design System Overlays & Assemble Final `60 fps` Reels Video
-1. Generate the single-pass `ffconcat` overlay stream (`documentary` mode = pure transparent RGBA with **zero blue/white wash**, compact dark backdrop chips tightly hugging every headline/caption/footer, **unified caption design** from `0:00` to end, drop-shadowed eyebrow pills; `motion` mode = full 3-zone radial gradient + subtle grain + halo/arch; `Plus Jakarta Sans` & `Space Grotesk`, kinetic word highlighting `#FACC15`, `Easing.out(Easing.exp)` entrances, `useBeat` pulse, strict `top: 288px` / `bottom: 420px` safe zone):
+### Step 5: Render Parallel Overlays & GPU-Accelerated `60 fps` Reels Video
+1. Generate the single-pass `ffconcat` overlay stream in parallel (`--workers`, bundled fonts, zero blue/white wash, compact dark backdrop chips, unified caption design with active-word micro-pop `1.07x`, dark frosted compact CTA card in `documentary` mode, smooth `0.15s` header exit animations, strict `top: 288px` / `bottom: 420px` safe zone):
    ```bash
    # Preview with safe-zone guides (30 fps draft)
-   python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --brand resources/brand.json --mode documentary --no-edge-scrim --show-safe-zone-guides --out-dir ./blk_work/overlays_preview
+   python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --mode documentary --no-edge-scrim --show-safe-zone-guides --out-dir ./blk_work/overlays_preview
 
    # Final render (guides MUST be off! edge_scrim is False by default)
-   python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --brand resources/brand.json --mode documentary --no-safe-zone-guides --out-dir ./blk_work/overlays
+   python scripts/render_overlays.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --mode documentary --no-safe-zone-guides --out-dir ./blk_work/overlays
    ```
-2. Assemble normalized portrait segments with **per-camera exposure/WB auto-normalization + consistent cinematic film grade**, auto-chunked `slide`/`wipe` `xfade` transitions (`FFmpeg 9.1+` compatible inline `-filter_complex`, `--chunk-size 9`, `--resume`), `60 fps` final / `--draft` for `30 fps`:
+2. Assemble normalized portrait segments with **per-camera `YAVG`/`UAVG`/`VAVG`/`SATAVG` auto-normalization + consistent cinematic film grade**, native `"fit": "framed"` & `"trim_top_px"`, direct photo input, auto hardware acceleration (`--hwaccel auto`: NVENC → QSV → AMF → `libx264`), and auto-chunked `slide`/`wipe` `xfade` transitions:
    ```bash
    # Draft (30 fps)
-   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays_preview/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --brand resources/brand.json --draft --out ./Reels_BLK_Magelang_draft.mp4
+   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays_preview/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --draft --hwaccel auto --out ./Reels_BLK_Magelang_draft.mp4
 
    # Final (60 fps, H.264 High 4.2, bt709 SDR, AAC 48 kHz stereo, +faststart)
-   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --brand resources/brand.json --fps 60 --out ./Reels_BLK_Magelang.mp4
+   python scripts/render_reels.py --timeline ./blk_work/timeline.json --vo-plan ./blk_work/vo/vo_schedule.json --clips-meta ./blk_work/clips/meta.json --ov-concat ./blk_work/overlays/ov_stream.ffconcat --audio ./blk_work/final_audio.mp3 --fps 60 --hwaccel auto --out ./Reels_BLK_Magelang.mp4
    ```
 
 ### Step 6: Verify Quality & Upload to Google Drive

@@ -18,11 +18,11 @@ Saat pengguna meminta pembuatan, penyuntingan, atau perencanaan konten Instagram
      - **Right UI Margin (`x > 940px`, khusus `y > 960px`):** hindari ujung teks/tombol agar tidak tertimpa ikon Like/Comment/Share/Save.
      - Active Content Safe Box: `top: 288px`, `bottom: 420px`, `paddingLeft: 80px`, `paddingRight: 110px` (atau centered `maxWidth: 840px`).
      - Wajib hormati toggle `showSafeZoneGuides` (default `true` saat preview, **wajib `false`** saat render final) dan `showFooterContact` (default `false`; jika `true`, tampilkan `@blkmagelang • WA 08987143888` tepat di atas garis `bottom: 420px`).
-   - **Mode Dokumentasi Kegiatan (`v1.3.0`):**
+   - **Mode Dokumentasi Kegiatan (`v1.4.0`):**
      - **DILARANG** memasang *overlay* / *scrim* biru atau putih transparan yang menutup layar video asli (`edge_scrim: false` by default). Biarkan video asli tampil bersih dan tajam.
-     - **Filter Sinematik Konsisten Multi-Kamera:** wajib terapkan *color grading* sinematik yang identik dari awal hingga akhir video + **auto-normalisasi exposure & white balance per klip** agar klip dari HP/kamera berbeda (HEVC/H.264/HDR/SDR, indoor/outdoor) tetap seragam warnanya.
-     - **Caption Seragam 1 Desain (`0:00` → akhir):** wajib gunakan **satu gaya caption/subtitle konsisten** dari awal sampai akhir (chip gelap ringkas `#0F172A @ ~85%` + teks `#FFFFFF` + highlight kata aktif `#FACC15`) — jangan berganti-ganti warna/bentuk antar scene.
-     - **Backdrop Chip Kecil di Belakang Setiap Tulisan:** setiap headline, pill, maupun teks di atas video wajib diberi *backdrop chip* kecil/rapat yang mengikuti ukuran teks (bukan blok layar penuh) agar teks tidak pernah *nyaru* bila warna video kebetulan senada.
+     - **Filter Sinematik Konsisten Multi-Kamera:** wajib terapkan *color grading* sinematik yang identik dari awal hingga akhir video + **auto-normalisasi exposure (`YAVG`), white balance (`UAVG`/`VAVG`), dan saturasi (`SATAVG`) per klip** agar klip dari HP/kamera berbeda tetap seragam warnanya.
+     - **Caption Seragam 1 Desain (`0:00` → akhir) + Micro-Pop:** wajib gunakan **satu gaya caption/subtitle konsisten** dari awal sampai akhir (chip gelap ringkas `#0F172A @ ~85%` + teks `#FFFFFF` + highlight kata aktif `#FACC15` dengan *micro-pop* `1.07x`).
+     - **Backdrop Chip Kecil & Dark Frosted CTA:** setiap headline, pill, maupun teks di atas video wajib diberi *backdrop chip* kecil/rapat; di mode dokumentasi gunakan **dark frosted CTA card** ringkas di separuh bawah safe box (`y=835–1415`) agar wajah peserta di atasnya tetap terlihat jelas.
 
 3. **Narasi VO Modular + Jeda Musik Menggelegar (*Breathing Gaps*):**
    - **Jangan mengisi 100% durasi video dengan VO terus-menerus.**

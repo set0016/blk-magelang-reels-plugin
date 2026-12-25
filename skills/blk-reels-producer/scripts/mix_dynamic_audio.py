@@ -144,17 +144,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--vo-plan", required=True, help="Path to vo_schedule.json")
     ap.add_argument("--bgm", required=True, help="Path to 48kHz stereo BGM WAV")
-    ap.add_argument("--brand", required=True, help="Path to brand.json")
+    ap.add_argument("--brand", default=None, help="Optional brand.json (defaults to bundled resources/brand.json)")
     ap.add_argument("--out", required=True, help="Output mastered MP3 path")
+    ap.add_argument("--vocal-bgm", action="store_true", help="Preset for vocal songs: deeper duck (-17.5dB) & stronger mid-scoop during VO")
     ap.add_argument("--ramp-down", type=float, default=None, help="Override fade-down duration before VO (sec)")
     ap.add_argument("--ramp-up", type=float, default=None, help="Override swell-up duration after VO (sec)")
     ap.add_argument("--duck-db", type=float, default=None, help="Override BGM level under VO (dB)")
     ap.add_argument("--swell-db", type=float, default=None, help="Override BGM level during NO-VO breaks (dB)")
     args = ap.parse_args()
 
-    with open(args.vo_plan) as f:
+    default_brand = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resources", "brand.json"))
+    with open(args.vo_plan, encoding="utf-8") as f:
         vp = json.load(f)
-    with open(args.brand) as f:
+    with open(args.brand or default_brand, encoding="utf-8") as f:
         brand = json.load(f)
 
     mix_cfg = brand["audio_mix"]
@@ -195,7 +197,9 @@ def main():
         bgm = np.pad(bgm, ((0, n_samples - len(bgm)), (0, 0)))
     bgm = bgm[:n_samples]
 
-    duck_db = float(args.duck_db if args.duck_db is not None else mix_cfg.get("bgm_duck_db", -15.5))
+    base_duck = float(mix_cfg.get("vocal_bgm_duck_db", -17.5)) if args.vocal_bgm else float(mix_cfg.get("bgm_duck_db", -15.5))
+    mid_scoop = float(mix_cfg.get("vocal_bgm_mid_scoop", 0.45)) if args.vocal_bgm else 0.30
+    duck_db = float(args.duck_db if args.duck_db is not None else base_duck)
     swell_db = float(args.swell_db if args.swell_db is not None else mix_cfg.get("bgm_swell_db", -2.0))
     ramp_dn = float(args.ramp_down if args.ramp_down is not None else mix_cfg.get("ramp_down_sec", 1.10))
     ramp_up = float(args.ramp_up if args.ramp_up is not None else mix_cfg.get("ramp_up_sec", 1.35))
@@ -211,8 +215,8 @@ def main():
     # Apply gentle mid-scoop ONLY while VO is active so music stays full-bodied during NO-VO breaks
     bgm_mid_l = bfilt(bgm[:, 0], [1200.0, 3800.0], "band", 2)
     bgm_mid_r = bfilt(bgm[:, 1], [1200.0, 3800.0], "band", 2)
-    bgm_clean_l = bgm[:, 0] - 0.30 * vo_mask * bgm_mid_l
-    bgm_clean_r = bgm[:, 1] - 0.30 * vo_mask * bgm_mid_r
+    bgm_clean_l = bgm[:, 0] - mid_scoop * vo_mask * bgm_mid_l
+    bgm_clean_r = bgm[:, 1] - mid_scoop * vo_mask * bgm_mid_r
 
     mix_l = vo[:, 0] * 1.05 + bgm_clean_l * gain
     mix_r = vo[:, 1] * 1.05 + bgm_clean_r * gain
@@ -231,8 +235,8 @@ def main():
     max_slope = float(np.max(np.abs(np.diff(gain_db))) * SR) if len(gain_db) > 1 else 0.0
     print(
         f"SUCCESS! Smooth audio mix saved -> {args.out} "
-        f"(duck={duck_db}dB, swell={swell_db}dB, ramp_down={ramp_dn:.2f}s, ramp_up={ramp_up:.2f}s, "
-        f"dB-domain S-curve, max_slope={max_slope:.1f}dB/s, loudnorm={mode})"
+        f"(vocal_bgm={args.vocal_bgm}, duck={duck_db}dB, mid_scoop={mid_scoop:.2f}, swell={swell_db}dB, "
+        f"ramp_down={ramp_dn:.2f}s, ramp_up={ramp_up:.2f}s, dB-domain S-curve, max_slope={max_slope:.1f}dB/s, loudnorm={mode})"
     )
 
 
