@@ -2,7 +2,13 @@
 
 Plugin resmi Antigravity untuk memproduksi video **Instagram Reels & TikTok (9:16, `1080×1920`, `60 fps` final / `30 fps` draft)** **BLK Kabupaten Magelang (`@blkmagelang`)** menggunakan **BLK Magelang Reels Design System** (`Electric Cobalt` & `Cloud Mist`).
 
-## Fitur Utama (v1.10.0)
+## Fitur Utama (v1.11.0)
+- **Cover/Thumbnail Resmi IG Reels (`generate_cover.py`, `3:4` Grid-Safe `y=240..1680`):**
+  - Otomatis membuat `*_cover.jpg` sesuai template resmi BLK Kabupaten Magelang (2 mode: **`dokumentasi`** latar *Electric Cobalt* + band luar putih, dan **`info`** latar *Cloud Mist* + band luar navy) lengkap dengan logo resmi `DISPERINNAKER BLK` & `PELATIHAN VOKASI / SIAPkerja` hasil ekstraksi PDF resmi, *speech-bubble tag pill* miring, dan bar kontak coral-orange memudar (`blkmagelang • 08987143888`).
+- **SFX Bervariasi, *Nat Sound* Opsional, Progress Bar & Auto-Caption:**
+  - `mix_dynamic_audio.py`: variasi SFX prosedural (`shimmer` masuk `music_break`, `sub_hit` masuk `CTA`, `whoosh` kembali ke VO) + dukungan audio asli klip opsional (`"nat_sound": true`, otomatis di-*duck* `-8 dB` saat VO).
+  - `render_overlays.py`: animasi masuk pill `music_break` (`Easing.out(Easing.exp)`), `pulse` terkunci khusus tombol CTA (header/pill stabil), plus opsi `showProgressBar` dan `showCornerLogo`.
+  - `produce_reels.py`: auto-inject BPM dari `bgm.meta.json`, *whitelist* preflight frasa instansi/tanggal, auto-export `*_caption.txt` siap copy-paste, dan auto-generate `*_cover.jpg`.
 - **Smart Editorial Transition Choreographer (31 Transisi `xfade` + Hard-Cut):**
   - Default `"transition": "auto"` otomatis memilih beragam transisi modern sesuai konteks (`vo_flow`, `break_enter`, `break_flow`, `section_change`): `smooth*`, `cover*`, `reveal*`, `zoomin`, `hblur`, `*wind`, `diag*`, `vertopen`/`horzopen`, `slide*`, `fadefast`, `fadewhite`, `fadeblack`, plus `"cut"` (`concat`).
   - Menjamin **nol pengulangan *family* berurutan** dan otomatis mendiversifikasi `timeline.json` lama yang hanya memakai `slideleft/slideright/wipeleft/wiperight` (gunakan `--strict-transitions` bila ingin memaksa transisi persis tertulis).

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Single-command end-to-end BLK Kabupaten Magelang Reels orchestrator + auto-verifier (v1.10.0).
+"""Single-command end-to-end BLK Kabupaten Magelang Reels orchestrator + auto-verifier (v1.11.0).
 
-Runs: Preflight validator -> BGM fetch (+BPM meta) -> 3-RPM-safe VO -> dynamic audio mix
-      -> parallel overlays -> CUDA-decode + GPU-encode 60 fps render
-      -> automated verification (ffprobe, +faststart, ebur128, safe-zone pixel audit,
-         cross-frame BT.709 color uniformity std-dev, and 12-frame labeled verify_sheet.jpg).
+Runs: Preflight validator -> BGM fetch (+auto BPM) -> 3-RPM-safe VO -> optional nat_sound extract
+      -> dynamic audio mix (varied SFX + ambient) -> parallel overlays -> CUDA+NVENC 60 fps render
+      -> automated verification -> official IG Reels cover (3:4 grid-safe) + ready-to-copy caption.
 """
 import argparse
 import json
@@ -57,12 +56,22 @@ def preflight_validate(timeline_path: str, clips_meta_path: str):
         if len(tlines) > 2:
             warnings.append(f"CTA title has {len(tlines)} lines (recommended <=2)")
 
+    # Whitelist natural recurring Indonesian institution & date phrases so logs stay noise-free
+    wl_phrases = {
+        "dua ribu dua", "ribu dua puluh", "dua puluh enam", "dua puluh lima",
+        "dinas perindustrian dan", "perindustrian dan tenaga", "dan tenaga kerja",
+        "tenaga kerja kabupaten", "kerja kabupaten magelang", "balai latihan kerja",
+        "blk kabupaten magelang", "kabupaten magelang", "roti dan kue",
+        "pembuatan roti dan", "blk masuk pondok",
+    }
     seen_3 = {}
     for b in tl.get("blocks", []):
         if b.get("type") == "vo":
             words = re.findall(r"[a-z0-9]+", (b.get("tts_text") or "").lower())
             for i in range(max(0, len(words) - 2)):
                 tri = " ".join(words[i : i + 3])
+                if tri in wl_phrases:
+                    continue
                 prev = seen_3.get(tri)
                 if prev and prev != b.get("id"):
                     warnings.append(f"Duplicate 3-word VO phrase '{tri}' in blocks '{prev}' & '{b.get('id')}'")
@@ -251,6 +260,8 @@ def main():
     ap.add_argument("--cpu-final", action="store_true")
     ap.add_argument("--skip-existing", action="store_true")
     ap.add_argument("--clean-work", action="store_true", help="Delete intermediate segments/chunks after PASS")
+    ap.add_argument("--no-cover", action="store_true", help="Skip auto-generating official *_cover.jpg")
+    ap.add_argument("--no-caption", action="store_true", help="Skip auto-generating ready-to-copy *_caption.txt")
     ap.add_argument("--verify-sheet", default=None)
     args = ap.parse_args()
 
@@ -301,21 +312,56 @@ def main():
             cmd += ["--target-dur", str(args.target_dur), "--update-timeline"]
         run_step("3. VO GENERATION", cmd)
 
-    # 4. Dynamic S-curve audio mix
+    # 4. Optional nat_sound extraction + Dynamic S-curve audio mix
+    tl_data = json.load(open(args.timeline, encoding="utf-8"))
+    has_nat = any(
+        bool(it.get("nat_sound"))
+        for grp in tl_data.get("clip_groups", [])
+        for it in grp.get("clips", [])
+    )
+    nat_wav = os.path.join(args.work_dir, "nat_audio.wav")
+    if has_nat and not (args.skip_existing and os.path.isfile(nat_wav)):
+        cmd_nat = [
+            py, os.path.join(script_dir, "render_reels.py"),
+            "--timeline", args.timeline, "--vo-plan", vo_sched, "--clips-meta", clips_meta,
+            "--ov-concat", os.path.join(args.work_dir, "overlays", "ov_stream.ffconcat"),
+            "--audio", bgm_path, "--brand", brand_path, "--out", args.out,
+            "--extract-nat-audio", nat_wav, "--extract-nat-only",
+        ]
+        run_step("3b. NAT SOUND", cmd_nat)
+
     final_audio = os.path.join(args.work_dir, "final_audio.mp3")
     if not (args.skip_existing and os.path.isfile(final_audio)):
-        cmd = [py, os.path.join(script_dir, "mix_dynamic_audio.py"), "--vo-plan", vo_sched, "--bgm", bgm_path, "--brand", brand_path, "--out", final_audio]
+        cmd = [
+            py, os.path.join(script_dir, "mix_dynamic_audio.py"),
+            "--vo-plan", vo_sched, "--bgm", bgm_path, "--timeline", args.timeline,
+            "--brand", brand_path, "--out", final_audio,
+        ]
         if args.vocal_bgm:
             cmd.append("--vocal-bgm")
         if args.transition_sfx:
             cmd.append("--transition-sfx")
+        if has_nat and os.path.isfile(nat_wav):
+            cmd += ["--nat-audio", nat_wav]
         run_step("4. AUDIO MIX", cmd)
+
+    # Auto-inject BPM from <bgm_stem>.meta.json if present and timeline omits bpm
+    bpm_arg = []
+    bgm_meta_p = os.path.splitext(bgm_path)[0] + ".meta.json"
+    if "bpm" not in tl_data and os.path.isfile(bgm_meta_p):
+        try:
+            bm = json.load(open(bgm_meta_p, encoding="utf-8"))
+            if bm.get("bpm"):
+                bpm_arg = ["--bpm", str(bm["bpm"])]
+                print(f"[auto-bpm] Injecting detected BPM={bm['bpm']} from {os.path.basename(bgm_meta_p)}", flush=True)
+        except Exception:
+            pass
 
     # 5. Parallel overlays
     ov_dir = os.path.join(args.work_dir, "overlays")
     ov_concat = os.path.join(ov_dir, "ov_stream.ffconcat")
     if not (args.skip_existing and os.path.isfile(ov_concat)):
-        cmd = [py, os.path.join(script_dir, "render_overlays.py"), "--timeline", args.timeline, "--vo-plan", vo_sched, "--brand", brand_path, "--mode", args.mode, "--no-safe-zone-guides", "--out-dir", ov_dir]
+        cmd = [py, os.path.join(script_dir, "render_overlays.py"), "--timeline", args.timeline, "--vo-plan", vo_sched, "--brand", brand_path, "--mode", args.mode, "--no-safe-zone-guides", *bpm_arg, "--out-dir", ov_dir]
         run_step("5. OVERLAYS", cmd)
 
     # 6. Video render (GPU Stage A/B + High 4.2 Stage C)
@@ -333,6 +379,64 @@ def main():
     # 7. Automated verification + 12-frame contact sheet
     sheet_path = args.verify_sheet or os.path.join(args.work_dir, "verify_sheet.jpg")
     ok = verify_output(args.out, ov_dir, brand, sheet_path)
+
+    # 8. Auto-generate official IG Reels cover (1080x1920, 3:4 grid-safe)
+    out_stem = os.path.splitext(args.out)[0]
+    if not args.no_cover:
+        cover_path = out_stem + "_cover.jpg"
+        hero_src = args.out
+        cov_cfg = tl_data.get("cover", {}) if isinstance(tl_data.get("cover"), dict) else {}
+        if cov_cfg.get("hero_clip_id"):
+            cm = json.load(open(clips_meta, encoding="utf-8"))
+            h_info = cm.get(cov_cfg["hero_clip_id"])
+            if h_info and os.path.isfile(h_info["file"]):
+                hero_src = h_info["file"]
+        cmd_cov = [
+            py, os.path.join(script_dir, "generate_cover.py"),
+            "--timeline", args.timeline, "--hero", hero_src,
+            "--brand", brand_path, "--out", cover_path,
+        ]
+        if cov_cfg.get("subject_png") and os.path.isfile(cov_cfg["subject_png"]):
+            cmd_cov += ["--subject", cov_cfg["subject_png"]]
+        run_step("8. OFFICIAL COVER", cmd_cov)
+
+    # 9. Auto-export ready-to-copy IG/TikTok caption
+    if not args.no_caption:
+        cap_path = out_stem + "_caption.txt"
+        greeting = brand.get("greeting", "Sobat Kompeten")
+        inst = brand.get("institution", "BLK Kabupaten Magelang")
+        ig = brand.get("social", {}).get("instagram", "@blkmagelang")
+        title_str = tl_data.get("title", "Dokumentasi Pelatihan")
+        bullets = []
+        seen_b = set()
+        for h in tl_data.get("headers", []):
+            pill = (h.get("pill") or "").strip()
+            hl = (h.get("headline") or "").replace("\n", " ").strip()
+            key = (pill, hl)
+            if pill and hl and key not in seen_b and "UPTD" not in pill.upper() and "DISPERINAKER" not in pill.upper():
+                bullets.append(f"• {pill}: {hl.title()}")
+                seen_b.add(key)
+        lines = [
+            f"Halo {greeting}! ✨",
+            f"Inilah rangkuman {title_str} bersama {inst}!",
+            "",
+        ]
+        if bullets:
+            lines.append("🗓️ Highlight Kegiatan:")
+            lines.extend(bullets)
+            lines.append("")
+        lines.extend([
+            "🎯 Terus tingkatkan kompetensi, siap kerja dan siap berkarya!",
+            "",
+            f"Share video ini dan tag teman seperjuanganmu!",
+            f"Follow terus info pelatihan resmi di {ig} (IG & TikTok) • WA {brand.get('social', {}).get('whatsapp', '08987143888')}",
+            "",
+            "#SobatKompeten #BLKMagelang #DisperinakerMagelang #PelatihanVokasi #KabupatenMagelang",
+        ])
+        with open(cap_path, "w", encoding="utf-8") as cf:
+            cf.write("\n".join(lines) + "\n")
+        print(f"  CAPTION EXPORT: {cap_path}")
+
     if args.clean_work and ok:
         for sub in ("segments", "chunks"):
             p = os.path.join(ov_dir, "xfade_work", sub)

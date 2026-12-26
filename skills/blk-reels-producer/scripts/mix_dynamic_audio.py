@@ -140,24 +140,52 @@ def master_with_linear_loudnorm(raw_wav: str, out_mp3: str, target_lufs: float, 
     return "single-pass-fallback"
 
 
-def make_whoosh_sfx(dur: float = 0.18, sr: int = SR, db: float = -22.0) -> np.ndarray:
-    """Procedural soft broadcast transition whoosh (zero external SFX files needed)."""
-    n = max(1, int(round(dur * sr)))
-    rng = np.random.default_rng(7)
-    noise_l = rng.normal(0.0, 1.0, n).astype(np.float32)
-    noise_r = rng.normal(0.0, 1.0, n).astype(np.float32)
-    # Two-band airy sweep blend (low-mid entering -> airy high exiting)
-    env = np.maximum(0.0, np.sin(np.linspace(0.0, np.pi, n, dtype=np.float32))) ** 1.6
-    t = np.linspace(0.0, 1.0, n, dtype=np.float32)
-    low_l = bfilt(noise_l, [280.0, 1100.0], "band", 2)
-    low_r = bfilt(noise_r, [280.0, 1100.0], "band", 2)
-    hi_l = bfilt(noise_l, [900.0, 3200.0], "band", 2)
-    hi_r = bfilt(noise_r, [900.0, 3200.0], "band", 2)
-    s_l = ((1.0 - t) * low_l + t * hi_l) * env
-    s_r = ((1.0 - t) * low_r + t * hi_r) * env
+def make_transition_sfx(kind: str = "whoosh", dur: float = 0.18, sr: int = SR, db: float = -22.0) -> np.ndarray:
+    """Procedural varied broadcast SFX (whoosh, shimmer, sub_hit) with zero external files."""
+    if kind == "shimmer":
+        # Bright airy sparkle riser for entering music_break
+        d_s = max(dur, 0.24)
+        n = max(1, int(round(d_s * sr)))
+        rng = np.random.default_rng(19)
+        t = np.linspace(0.0, d_s, n, dtype=np.float32)
+        env = np.maximum(0.0, np.sin(np.linspace(0.0, np.pi, n, dtype=np.float32))) ** 1.35
+        nl = bfilt(rng.normal(0.0, 1.0, n).astype(np.float32), [2400.0, 7200.0], "band", 2)
+        nr = bfilt(rng.normal(0.0, 1.0, n).astype(np.float32), [2600.0, 7500.0], "band", 2)
+        chime = 0.32 * (np.sin(2.0 * np.pi * 1046.5 * t) + 0.5 * np.sin(2.0 * np.pi * 1568.0 * t)) * env
+        s_l = (nl * env * 0.75) + chime
+        s_r = (nr * env * 0.75) + chime * 0.92
+    elif kind == "sub_hit":
+        # Warm soft low-end broadcast hit for major section/CTA arrival
+        d_h = max(dur, 0.28)
+        n = max(1, int(round(d_h * sr)))
+        t = np.linspace(0.0, d_h, n, dtype=np.float32)
+        freq = 115.0 * np.exp(-t * 5.2) + 42.0
+        phase = 2.0 * np.pi * np.cumsum(freq) / sr
+        env = np.minimum(1.0, t / 0.015) * np.exp(-t * 9.0)
+        tone = np.sin(phase) * env
+        s_l = tone
+        s_r = tone
+    else:
+        # Classic airy broadcast whoosh sweep
+        n = max(1, int(round(dur * sr)))
+        rng = np.random.default_rng(7)
+        noise_l = rng.normal(0.0, 1.0, n).astype(np.float32)
+        noise_r = rng.normal(0.0, 1.0, n).astype(np.float32)
+        env = np.maximum(0.0, np.sin(np.linspace(0.0, np.pi, n, dtype=np.float32))) ** 1.6
+        t = np.linspace(0.0, 1.0, n, dtype=np.float32)
+        low_l = bfilt(noise_l, [280.0, 1100.0], "band", 2)
+        low_r = bfilt(noise_r, [280.0, 1100.0], "band", 2)
+        hi_l = bfilt(noise_l, [900.0, 3200.0], "band", 2)
+        hi_r = bfilt(noise_r, [900.0, 3200.0], "band", 2)
+        s_l = ((1.0 - t) * low_l + t * hi_l) * env
+        s_r = ((1.0 - t) * low_r + t * hi_r) * env
     peak = max(float(np.max(np.abs(s_l))), float(np.max(np.abs(s_r))), 1e-6)
     amp = db_to_lin(db)
     return np.stack([s_l / peak * amp, s_r / peak * amp], axis=-1)
+
+
+def make_whoosh_sfx(dur: float = 0.18, sr: int = SR, db: float = -22.0) -> np.ndarray:
+    return make_transition_sfx("whoosh", dur, sr, db)
 
 
 def main():
@@ -167,7 +195,9 @@ def main():
     ap.add_argument("--brand", default=None, help="Optional brand.json (defaults to bundled resources/brand.json)")
     ap.add_argument("--out", required=True, help="Output mastered MP3 path")
     ap.add_argument("--vocal-bgm", action="store_true", help="Preset for vocal songs: deeper duck (-17.5dB) & stronger mid-scoop during VO")
-    ap.add_argument("--transition-sfx", action="store_true", help="Add subtle procedural whoosh (-22dB) at major block transitions")
+    ap.add_argument("--transition-sfx", action="store_true", help="Add subtle varied SFX (whoosh/shimmer/sub_hit) at block transitions")
+    ap.add_argument("--timeline", default=None, help="Optional timeline.json for transition-aware SFX")
+    ap.add_argument("--nat-audio", default=None, help="Optional extracted ambient/nat-sound 48kHz stereo WAV")
     ap.add_argument("--ramp-down", type=float, default=None, help="Override fade-down duration before VO (sec)")
     ap.add_argument("--ramp-up", type=float, default=None, help="Override swell-up duration after VO (sec)")
     ap.add_argument("--duck-db", type=float, default=None, help="Override BGM level under VO (dB)")
@@ -242,23 +272,52 @@ def main():
     mix_l = vo[:, 0] * 1.05 + bgm_clean_l * gain
     mix_r = vo[:, 1] * 1.05 + bgm_clean_r * gain
 
+    nat_used = False
+    if args.nat_audio and os.path.isfile(args.nat_audio):
+        sr_n, nat_data = wavfile.read(args.nat_audio)
+        if sr_n == SR and nat_data.size > 0:
+            nat = nat_data.astype(np.float32) / 32768.0
+            if nat.ndim == 1:
+                nat = np.stack([nat, nat], axis=-1)
+            if len(nat) < n_samples:
+                nat = np.pad(nat, ((0, n_samples - len(nat)), (0, 0)))
+            nat = nat[:n_samples]
+            # Keep natural ambient sound crisp during music_break and ducked -8 dB under VO
+            nat_env = (1.0 - vo_mask) * 1.0 + vo_mask * db_to_lin(-8.0)
+            mix_l += nat[:, 0] * nat_env
+            mix_r += nat[:, 1] * nat_env
+            nat_used = True
+
     sfx_count = 0
+    sfx_types = {}
     if args.transition_sfx:
         sfx_db = float(mix_cfg.get("transition_sfx_db", -22.0))
         sfx_dur = float(mix_cfg.get("transition_sfx_dur", 0.18))
-        whoosh = make_whoosh_sfx(sfx_dur, SR, sfx_db)
+        sfx_bank = {
+            "whoosh": make_transition_sfx("whoosh", sfx_dur, SR, sfx_db),
+            "shimmer": make_transition_sfx("shimmer", max(sfx_dur, 0.24), SR, sfx_db - 1.5),
+            "sub_hit": make_transition_sfx("sub_hit", max(sfx_dur, 0.28), SR, sfx_db + 1.0),
+        }
         sched = vp.get("schedule", [])
         for i in range(1, len(sched)):
             prev_b, cur_b = sched[i - 1], sched[i]
             if prev_b.get("type") != cur_b.get("type") or cur_b.get("id") == "cta":
-                t_hit = float(cur_b["start"]) - sfx_dur * 0.5
+                if cur_b.get("id") == "cta":
+                    kind = "sub_hit"
+                elif cur_b.get("type") == "music_break":
+                    kind = "shimmer"
+                else:
+                    kind = "whoosh"
+                sfx_arr = sfx_bank[kind]
+                t_hit = float(cur_b["start"]) - (len(sfx_arr) / float(SR)) * 0.45
                 if 0.5 <= t_hit <= (total_dur - 1.0):
                     s0 = int(round(t_hit * SR))
-                    L = min(len(whoosh), n_samples - s0)
+                    L = min(len(sfx_arr), n_samples - s0)
                     if L > 0:
-                        mix_l[s0:s0 + L] += whoosh[:L, 0]
-                        mix_r[s0:s0 + L] += whoosh[:L, 1]
+                        mix_l[s0:s0 + L] += sfx_arr[:L, 0]
+                        mix_r[s0:s0 + L] += sfx_arr[:L, 1]
                         sfx_count += 1
+                        sfx_types[kind] = sfx_types.get(kind, 0) + 1
 
     peak = max(float(np.max(np.abs(mix_l))), float(np.max(np.abs(mix_r))), 1e-6)
     if peak > 0.92:
@@ -274,7 +333,7 @@ def main():
     max_slope = float(np.max(np.abs(np.diff(gain_db))) * SR) if len(gain_db) > 1 else 0.0
     print(
         f"SUCCESS! Smooth audio mix saved -> {args.out} "
-        f"(vocal_bgm={args.vocal_bgm}, sfx_whoosh={sfx_count}, duck={duck_db}dB, mid_scoop={mid_scoop:.2f}, swell={swell_db}dB, "
+        f"(vocal_bgm={args.vocal_bgm}, nat_audio={nat_used}, sfx={sfx_count}{sfx_types}, duck={duck_db}dB, mid_scoop={mid_scoop:.2f}, swell={swell_db}dB, "
         f"ramp_down={ramp_dn:.2f}s, ramp_up={ramp_up:.2f}s, dB-domain S-curve, max_slope={max_slope:.1f}dB/s, loudnorm={mode})"
     )
 

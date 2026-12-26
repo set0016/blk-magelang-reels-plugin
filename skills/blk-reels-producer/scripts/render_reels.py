@@ -222,6 +222,70 @@ def choreograph_transitions(raw_clips: list, anim_cfg: dict, fps: int, strict: b
     )
 
 
+def has_audio_stream(path: str) -> bool:
+    try:
+        out = subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_type", "-of", "default=nw=1:nk=1", path,
+        ], text=True).strip()
+        return bool(out)
+    except Exception:
+        return False
+
+
+def extract_nat_audio_track(segments: list, total_dur: float, out_wav: str, default_db: float = -24.0) -> int:
+    """Extract retimed ambient/natural sound from opted-in clips (nat_sound: true) into 48kHz stereo WAV."""
+    from scipy.io import wavfile
+    import tempfile
+
+    sr = 48000
+    n_total = int(round(total_dur * sr))
+    mix = np.zeros((n_total, 2), dtype=np.float32)
+    used = 0
+    with tempfile.TemporaryDirectory() as td:
+        for seg in segments:
+            if not seg.get("nat_sound") or seg.get("is_image"):
+                continue
+            if not has_audio_stream(seg["src"]):
+                continue
+            slot_dur = max(0.3, float(seg["t_end"]) - float(seg["t_start"]))
+            spd = clamp(float(seg.get("speed", 1.0)), 0.50, 2.00)
+            src_dur = slot_dur * spd
+            tmp_wav = os.path.join(td, f"nat_{seg['idx']:02d}.wav")
+            fade_d = min(0.25, slot_dur * 0.25)
+            af = (
+                f"atempo={spd:.4f},atrim=0:{slot_dur:.3f},"
+                f"afade=t=in:st=0:d={fade_d:.3f},afade=t=out:st={max(0.0, slot_dur - fade_d):.3f}:d={fade_d:.3f}"
+            )
+            r = subprocess.run([
+                "ffmpeg", "-y", "-ss", f"{seg['src_ss']:.3f}", "-t", f"{src_dur + 0.35:.3f}",
+                "-i", seg["src"], "-vn", "-af", af,
+                "-ar", str(sr), "-ac", "2", "-c:a", "pcm_s16le", tmp_wav,
+            ], capture_output=True, text=True)
+            if r.returncode != 0 or not os.path.isfile(tmp_wav):
+                continue
+            sr_w, data = wavfile.read(tmp_wav)
+            if sr_w != sr or data.size == 0:
+                continue
+            arr = data.astype(np.float32) / 32768.0
+            if arr.ndim == 1:
+                arr = np.stack([arr, arr], axis=-1)
+            gain = 10.0 ** (float(seg.get("nat_db", default_db)) / 20.0)
+            # Peak-safe per-clip normalize then apply target ambient dB
+            pk = float(np.max(np.abs(arr)))
+            if pk > 1e-4:
+                arr = (arr / pk) * gain
+            s0 = max(0, int(round(float(seg["t_start"]) * sr)))
+            L = min(len(arr), n_total - s0)
+            if L > 0:
+                mix[s0 : s0 + L] += arr[:L]
+                used += 1
+    os.makedirs(os.path.dirname(os.path.abspath(out_wav)), exist_ok=True)
+    wavfile.write(out_wav, sr, (np.clip(mix, -0.98, 0.98) * 32767.0).astype(np.int16))
+    print(f"[nat_sound] Extracted {used} opted-in clip(s) -> {out_wav}", flush=True)
+    return used
+
+
 def clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, float(v)))
 
@@ -719,6 +783,8 @@ def main():
     ap.add_argument("--no-cinematic-grade", action="store_true")
     ap.add_argument("--no-auto-normalize", action="store_true")
     ap.add_argument("--strict-transitions", action="store_true", help="Keep explicit timeline transitions even if monotonous")
+    ap.add_argument("--extract-nat-audio", default=None, help="Extract opted-in clip ambient audio (nat_sound: true) to 48kHz WAV")
+    ap.add_argument("--extract-nat-only", action="store_true", help="Exit right after --extract-nat-audio (before video render)")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--out", required=True)
     ap.add_argument("--upload-folder-id", default=None)
@@ -792,6 +858,8 @@ def main():
                 "transition": it.get("transition", "auto"),
                 "trans_dur": float(it.get("trans_dur", default_trans_dur)),
                 "trans_dur_explicit": ("trans_dur" in it),
+                "nat_sound": bool(it.get("nat_sound", False)),
+                "nat_db": float(it.get("nat_db", brand.get("audio_mix", {}).get("nat_sound_db", -24.0))),
                 "is_break": is_break,
             })
             cur_t = t_next
@@ -884,8 +952,20 @@ def main():
             "src_need": src_need,
             "transition": rc["transition"],
             "trans_dur": d_i,
+            "t_start": rc["t_start"],
+            "t_end": rc["t_end"],
+            "nat_sound": rc["nat_sound"],
+            "nat_db": rc["nat_db"],
             "is_break": rc["is_break"],
         })
+
+    if args.extract_nat_audio:
+        extract_nat_audio_track(
+            segments, total_dur, args.extract_nat_audio,
+            default_db=float(brand.get("audio_mix", {}).get("nat_sound_db", -24.0)),
+        )
+        if args.extract_nat_only:
+            return
 
     sample_vid = next((s["src"] for s in segments if not s["is_image"] and os.path.isfile(s["src"])), None)
     hw_dec = detect_hw_decoder(args.hwaccel, sample_vid)

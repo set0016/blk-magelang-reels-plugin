@@ -950,6 +950,12 @@ def main():
     es = ap.add_mutually_exclusive_group()
     es.add_argument("--edge-scrim", dest="edge_scrim", action="store_true", default=None)
     es.add_argument("--no-edge-scrim", dest="edge_scrim", action="store_false", default=None)
+    pb = ap.add_mutually_exclusive_group()
+    pb.add_argument("--show-progress-bar", dest="progress_bar", action="store_true", default=None)
+    pb.add_argument("--no-progress-bar", dest="progress_bar", action="store_false", default=None)
+    cl = ap.add_mutually_exclusive_group()
+    cl.add_argument("--show-corner-logo", dest="corner_logo", action="store_true", default=None)
+    cl.add_argument("--no-corner-logo", dest="corner_logo", action="store_false", default=None)
     args = ap.parse_args()
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -978,7 +984,20 @@ def main():
     cli_guides = True if args.preview else args.safe_guides
     show_guides = parse_bool_flag(cli_guides, tl.get("showSafeZoneGuides"), schema_defaults.get("showSafeZoneGuides", False))
     show_footer = parse_bool_flag(args.footer_contact, tl.get("showFooterContact"), schema_defaults.get("showFooterContact", False))
+    show_progress = parse_bool_flag(args.progress_bar, tl.get("showProgressBar"), schema_defaults.get("showProgressBar", False))
+    show_corner_logo = parse_bool_flag(args.corner_logo, tl.get("showCornerLogo"), schema_defaults.get("showCornerLogo", False))
     footer_text = brand["social"].get("footer_contact", f"{brand['social']['instagram']} • WA {brand['social'].get('whatsapp', '08987143888')}")
+    corner_logo_img = None
+    if show_corner_logo:
+        logo_p = os.path.abspath(os.path.join(script_dir, "..", "assets", "header_left_white.png"))
+        if os.path.isfile(logo_p):
+            lim = Image.open(logo_p).convert("RGBA")
+            lh = 38
+            lw = int(round(lim.width * (lh / lim.height)))
+            lim = lim.resize((lw, lh), Image.Resampling.LANCZOS)
+            la = np.asarray(lim).copy()
+            la[:, :, 3] = np.round(la[:, :, 3] * 0.90).astype(np.uint8)
+            corner_logo_img = Image.fromarray(la, mode="RGBA")
 
     fonts = FontManager(brand.get("fonts", {}), script_dir)
     bg_factory = BackgroundFactory(accents.get("noise_opacity", 0.04))
@@ -1044,6 +1063,10 @@ def main():
     for blk in vp["schedule"]:
         events.add(round(blk["start"], 3))
         events.add(round(blk["end"], 3))
+        if blk.get("type") == "music_break":
+            for step in (0.05, 0.10, 0.16):
+                if blk["start"] + step < blk["end"]:
+                    events.add(round(blk["start"] + step, 3))
     exit_anim_sec = float(doc_cfg.get("exit_anim_sec", 0.15))
     for h in headers:
         events.add(round(h["st"], 3))
@@ -1143,7 +1166,8 @@ def main():
             th_name = "electric_cobalt" if th_idx % 2 == 0 else "cloud_mist"
 
         theme = resolve_theme(brand, th_name, th_idx)
-        pulse = beat_phase(t_mid, bpm)
+        # Only pulse CTA button on beat; keep headers & music_break pills crisp and jitter-free
+        pulse = beat_phase(t_mid, bpm) if is_cta else 0.0
 
         if mode == "motion":
             img = bg_factory.get_motion_bg(th_name, theme)
@@ -1160,18 +1184,27 @@ def main():
             lbl = blk.get("label") or f"{brand['institution_short']}  •  {brand['social']['instagram']}"
             p_bg = rgba(accents["yellow"]) if theme.get("is_dark", True) else rgba(accents["coral_orange"])
             p_fg = rgba(accents["yellow_text"]) if theme.get("is_dark", True) else rgba(accents["coral_text"])
+            enter_u = min(1.0, max(0.0, (t_mid - blk["start"]) / 0.18))
+            e_val = ease_out_exp(enter_u)
+            y_slide = int(round((1.0 - e_val) * -18))
+            pill_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             draw_eyebrow_pill(
-                img,
+                pill_layer,
                 lbl,
                 int(sz["padding_left"]),
-                top_y,
+                max(top_y, top_y + y_slide),
                 f_mgr,
                 p_bg,
                 p_fg,
                 font_size=int(round(26 * float(doc_cfg.get("header_scale", 0.85)))),
                 max_right=int(sz["right_ui_limit_x"]),
-                pulse_scale=1.0 + 0.03 * pulse,
+                pulse_scale=1.0,
             )
+            if e_val < 0.99:
+                pa = np.asarray(pill_layer).copy()
+                pa[:, :, 3] = np.round(pa[:, :, 3] * e_val).astype(np.uint8)
+                pill_layer = Image.fromarray(pa, mode="RGBA")
+            img.alpha_composite(pill_layer)
         elif hdr:
             enter_u = min(1.0, max(0.0, (t_mid - hdr["st"]) / 0.20))
             exit_u = min(1.0, max(0.0, (hdr["en"] - t_mid) / max(0.01, exit_anim_sec))) if exit_anim_sec > 0.04 else 1.0
@@ -1180,6 +1213,18 @@ def main():
         ph_w, act_i = get_active_phrase_and_word(t_mid)
         if ph_w and not is_cta:
             draw_kinetic_subtitle(img, ph_w, act_i, theme, f_mgr, sz, mode, doc_cfg=doc_cfg)
+
+        if show_corner_logo and corner_logo_img is not None and not is_cta:
+            img.alpha_composite(corner_logo_img, (int(sz["right_ui_limit_x"]) - corner_logo_img.width, top_y))
+
+        if show_progress:
+            px0, px1 = int(sz["padding_left"]), int(sz["right_ui_limit_x"])
+            py_b = bottom_y - 6
+            prog = max(0.0, min(1.0, t_mid / max(0.1, total_dur)))
+            pd = ImageDraw.Draw(img)
+            pd.rounded_rectangle([px0, py_b, px1, py_b + 5], radius=3, fill=(15, 23, 42, 140))
+            if prog > 0.01:
+                pd.rounded_rectangle([px0, py_b, int(px0 + (px1 - px0) * prog), py_b + 5], radius=3, fill=rgba(accents["yellow"]))
 
         if show_footer:
             draw_footer_contact(img, footer_text, theme, f_mgr, sz, mode=mode)

@@ -35,8 +35,8 @@ Place `PlusJakartaSans-ExtraBold.ttf`, `PlusJakartaSans-Bold.ttf`, and `SpaceGro
 
 Read [references/design-system.md](./references/design-system.md) for the mandatory visual specification, [references/humas-diy-playbook.md](./references/humas-diy-playbook.md) for copywriting/hook formulas, and [references/capcut-transitions.md](./references/capcut-transitions.md) for fast `slide`/`wipe` transition choreography before designing `timeline.json`.
 
-### Quick 1-Command Production (`produce_reels.py`, `v1.10.0`)
-After authoring `timeline.json`, run the entire pipeline + preflight validator + automated verification (`ffprobe`, `+faststart`, `ebur128`, safe-zone pixel audit, cross-frame BT.709 color uniformity std-dev, and 12-frame `verify_sheet.jpg`) in one command (add `--clean-work` to remove intermediate `segments`/`chunks` after `PASS`):
+### Quick 1-Command Production (`produce_reels.py`, `v1.11.0`)
+After authoring `timeline.json`, run the entire pipeline + preflight validator + optional `nat_sound` extract + varied SFX (`whoosh`/`shimmer`/`sub_hit`) + auto-BPM + automated verification + **official `3:4` grid-safe `*_cover.jpg`** + **ready-to-copy `*_caption.txt`** in one command (add `--clean-work` to remove intermediate `segments`/`chunks` after `PASS`):
 ```bash
 python scripts/produce_reels.py --timeline ./blk_work/timeline.json --clips-meta ./blk_work/clips/meta.json --bgm ./blk_work/bgm.wav --work-dir ./blk_work --target-dur 60 --vocal-bgm --transition-sfx --fps 60 --hwaccel auto --out ./Reels_BLK_Magelang.mp4
 ```

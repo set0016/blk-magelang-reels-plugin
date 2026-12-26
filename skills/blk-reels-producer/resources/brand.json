@@ -166,8 +166,21 @@
     },
     "schema_defaults": {
       "showSafeZoneGuides": false,
-      "showFooterContact": false
+      "showFooterContact": false,
+      "showProgressBar": false,
+      "showCornerLogo": false
     }
+  },
+  "cover": {
+    "default_style": "dokumentasi",
+    "grid_y0": 240,
+    "grid_y1": 1680,
+    "header_left_white": "header_left_white.png",
+    "header_right_white": "header_right_white.png",
+    "header_left_navy": "header_left_navy.png",
+    "header_right_navy": "header_right_navy.png",
+    "social_handle": "blkmagelang",
+    "whatsapp": "08987143888"
   },
   "typography": {
     "display_family": "Plus Jakarta Sans",
@@ -266,7 +279,9 @@
     "fade_in_sec": 0.65,
     "fade_out_sec": 1.60,
     "transition_sfx_db": -22.0,
-    "transition_sfx_dur": 0.18
+    "transition_sfx_dur": 0.18,
+    "sfx_variants": ["whoosh", "shimmer", "sub_hit"],
+    "nat_sound_db": -24.0
   },
   "fonts": {
     "display_extrabold": [
